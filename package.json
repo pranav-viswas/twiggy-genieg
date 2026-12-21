@@ -1,0 +1,36 @@
+{
+  "name": "twiggy-genie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Twiggy Genie — AI-powered food ordering platform with MCP Streamable HTTP server",
+  "packageManager": "pnpm@10.6.1",
+  "engines": {
+    "node": ">=20.9.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "audit:dataset": "node scripts/audit-dataset.mjs",
+    "build": "pnpm -r --sort build",
+    "typecheck": "pnpm -r --sort typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm -r test",
+    "test:db": "pnpm --filter @twiggy/db test",
+    "db:generate": "pnpm --filter @twiggy/db db:generate",
+    "db:migrate": "pnpm --filter @twiggy/db db:migrate",
+    "db:migrate:deploy": "pnpm --filter @twiggy/db db:migrate:deploy",
+    "db:seed": "pnpm --filter @twiggy/db db:seed",
+    "db:verify": "pnpm --filter @twiggy/db db:verify",
+    "dev:api": "pnpm --filter @twiggy/api dev",
+    "dev:web": "pnpm --filter @twiggy/web dev"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@types/node": "^22.13.10",
+    "eslint": "^9.22.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.0"
+  }
+}

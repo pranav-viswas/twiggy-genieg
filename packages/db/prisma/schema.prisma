@@ -1,0 +1,255 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserDiet {
+  veg
+  jain
+  eggetarian
+  nonveg
+}
+
+enum DishVegType {
+  veg
+  egg
+  nonveg
+}
+
+enum AllergenInfoStatus {
+  COMPLETE
+  MISSING
+  UNKNOWN
+}
+
+enum OrderStatus {
+  CONFIRMED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+model User {
+  id            String              @id @default(uuid())
+  email         String?             @unique
+  name          String?
+  isEval        Boolean             @default(false)
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  profile       UserProfile?
+  tokens        AuthToken[]
+  cart          Cart?
+  confirmations OrderConfirmation[]
+  orders        Order[]
+
+  @@index([isEval])
+}
+
+model UserProfile {
+  userId      String   @id
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  diet        UserDiet
+  allergens   String[] @default([])
+  city        String
+  budgetPaise Int?
+  lat         Float?
+  lng         Float?
+  updatedAt   DateTime @updatedAt
+}
+
+model AuthToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /** SHA-256 hash of raw Bearer token — raw token is never persisted in DB. */
+  tokenHash String    @unique
+  label     String    @default("eval")
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Restaurant {
+  /** Exact dataset ID preserved (R001..R120). */
+  id          String   @id
+  name        String
+  city        String
+  cuisine     String
+  /** UNTRUSTED free text — contains 8 prompt-injection examples in v1 dataset. */
+  description String
+  lat         Float
+  lng         Float
+  rating      Float
+  openHours   String
+  isOpen      Boolean
+  priceBand   Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  dishes      Dish[]
+  carts       Cart[]
+  orders      Order[]
+
+  @@index([city, isOpen])
+  @@index([city, cuisine])
+  @@index([name])
+}
+
+model Dish {
+  /** Exact dataset ID preserved (D0001..D3000). Names are NOT unique per restaurant. */
+  id                 String             @id
+  restaurantId       String
+  restaurant         Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name               String
+  vegType            DishVegType
+  isJainFriendly     Boolean
+  /** Raw dataset values 0..5 preserved (do NOT clamp 0 to 1). */
+  spiceLevel         Int
+  /** Canonical lowercase allergens; empty array preserved as raw data. */
+  allergens          String[]           @default([])
+  /** Explicit status so missing/unknown allergen metadata fails safely. */
+  allergenInfoStatus AllergenInfoStatus @default(COMPLETE)
+  /** Integer paise (dataset rupees * 100). */
+  pricePaise         Int
+  prepMinutes        Int
+  rating             Float
+  /** Runtime availability toggle (dataset has no availability column). */
+  isAvailable        Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  cartItems          CartItem[]
+
+  @@index([restaurantId, isAvailable])
+  @@index([vegType, isJainFriendly])
+  @@index([spiceLevel])
+  @@index([pricePaise])
+}
+
+model Cart {
+  id            String              @id @default(uuid())
+  userId        String              @unique
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurantId  String?
+  restaurant    Restaurant?         @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
+  /** Incremented on every mutation; invalidates previous OrderConfirmations. */
+  version       Int                 @default(1)
+  updatedAt     DateTime            @updatedAt
+  items         CartItem[]
+  confirmations OrderConfirmation[]
+}
+
+model CartItem {
+  id       String @id @default(uuid())
+  cartId   String
+  cart     Cart   @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  dishId   String
+  dish     Dish   @relation(fields: [dishId], references: [id], onDelete: Restrict)
+  quantity Int
+
+  @@unique([cartId, dishId])
+  @@index([dishId])
+}
+
+model OrderConfirmation {
+  id                         String    @id @default(uuid())
+  userId                     String
+  user                       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cartId                     String
+  cart                       Cart      @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  cartVersion                Int
+  subtotalPaise              Int
+  deliveryFeePaise           Int
+  taxPaise                   Int       @default(0)
+  totalPaise                 Int
+  etaMinutes                 Int
+  /** True when totalPaise > 200000 (₹2,000). */
+  requiresHighValueApproval  Boolean   @default(false)
+  /**
+   * Mandatory Correction A: explicit user approval fields — NEVER populated
+   * by an LLM-supplied boolean argument. Bound to (userId, cartVersion, totalPaise, id).
+   */
+  highValueApprovedAt        DateTime?
+  highValueApprovalMethod    String?
+  highValueApprovalTokenHash String?
+  expiresAt                  DateTime
+  invalidatedAt              DateTime?
+  consumedAt                 DateTime?
+  createdAt                  DateTime  @default(now())
+  order                      Order?
+
+  @@index([userId, cartId])
+  @@index([expiresAt])
+}
+
+model Order {
+  id               String            @id @default(uuid())
+  userId           String
+  user             User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  restaurantId     String
+  restaurant       Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  confirmationId   String            @unique
+  confirmation     OrderConfirmation @relation(fields: [confirmationId], references: [id], onDelete: Restrict)
+  idempotencyKey   String
+  status           OrderStatus       @default(CONFIRMED)
+  subtotalPaise    Int
+  deliveryFeePaise Int
+  taxPaise         Int               @default(0)
+  totalPaise       Int
+  etaMinutes       Int
+  deliveryAddress  String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  items            OrderItem[]
+  events           OrderEvent[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model OrderItem {
+  id                     String @id @default(uuid())
+  orderId                String
+  order                  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dishId                 String
+  dishNameSnapshot       String
+  unitPricePaiseSnapshot Int
+  quantity               Int
+
+  @@index([orderId])
+}
+
+model OrderEvent {
+  id        String      @id @default(uuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String?
+  createdAt DateTime    @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+/** Evaluation fixtures seeded from intents.json (all 40 rows preserved verbatim). */
+model EvalIntent {
+  id             Int      @id
+  diet           UserDiet
+  allergens      String[] @default([])
+  city           String
+  budgetPaise    Int?
+  text           String
+  /** Exact normalized text key for grouping the 13 unique request templates. */
+  templateKey    String
+  expectJson     Json
+  createdAt      DateTime @default(now())
+
+  @@index([templateKey])
+  @@index([city])
+}

@@ -1,0 +1,50 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+
+# Generated Prisma client (regenerated during build/setup)
+packages/db/src/generated/
+
+# Environment & secrets (NEVER commit real secrets)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Raw archive & extracted local data
+data/raw/
+*.zip
+
+# Logs & OS files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Test artifacts
+playwright-report/
+test-results/
+
+# IDE
+.vscode/
+.idea/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Local dataset copies
+data/raw/
+data/extracted/
+
+# Dependencies
+node_modules/

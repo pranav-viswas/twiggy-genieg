@@ -1,0 +1,7 @@
+node_modules
+dist
+.next
+packages/db/src/generated
+data
+pnpm-lock.yaml
+coverage
