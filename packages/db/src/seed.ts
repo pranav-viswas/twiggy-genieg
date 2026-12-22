@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  inferAllergenInfoStatus,
   rawDishSchema,
   rawIntentSchema,
   rawRestaurantSchema,
@@ -11,6 +12,32 @@ import { prisma, type Prisma } from "./index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../..");
+
+/**
+ * Safe batch sizes & explicit Prisma 7 transaction timeouts for remote Postgres (Neon).
+ * Small atomic batches avoid Prisma's 5,000 ms default transaction timeout (P2028)
+ * while keeping every batch independently atomic and safe to rerun after partial failure.
+ */
+export const SEED_BATCH_CONFIG = {
+  restaurantsBatchSize: 20,
+  dishesBatchSize: 50,
+  intentsBatchSize: 20,
+  transactionOptions: {
+    maxWait: 10_000,
+    timeout: 30_000,
+  },
+} as const;
+
+export function chunkArray<T>(items: readonly T[], batchSize: number): T[][] {
+  if (!Number.isInteger(batchSize) || batchSize <= 0) {
+    throw new Error(`Batch size must be a positive integer, got ${batchSize}`);
+  }
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    chunks.push(items.slice(i, i + batchSize));
+  }
+  return chunks;
+}
 
 function resolveDatasetDir(): string {
   const configured = process.env.DATASET_DIR ?? "data/extracted/twiggy_genie_v1";
@@ -27,9 +54,10 @@ function readJsonArray(filePath: string): unknown[] {
 }
 
 /**
- * Idempotent seed function. Safe to run multiple times without creating duplicates.
- * Uses JSON files as the single source of truth (native booleans and arrays).
- * Preserves all original IDs (R001..R120, D0001..D3000) and raw values (spice 0..5).
+ * Idempotent seed function. Safe to run multiple times without creating duplicates
+ * or after a partial failure. Uses JSON files as the single source of truth (native
+ * booleans and arrays), preserves all original IDs (R001..R120, D0001..D3000, 1..40),
+ * raw spice levels (0..5), raw allergens, and conservative fish-allergen UNKNOWN status.
  */
 export async function seedDatabase(datasetDir = resolveDatasetDir()) {
   const rawRestaurants = readJsonArray(path.join(datasetDir, "restaurants.json")).map((item) =>
@@ -42,47 +70,61 @@ export async function seedDatabase(datasetDir = resolveDatasetDir()) {
     rawIntentSchema.parse(item),
   );
 
-  // Upsert restaurants in a transaction (preserving exact IDs and untrusted descriptions verbatim)
-  await prisma.$transaction(
-    rawRestaurants.map((r) =>
-      prisma.restaurant.upsert({
-        where: { id: r.id },
-        update: {
-          name: r.name,
-          city: r.city,
-          cuisine: r.cuisine,
-          description: r.description,
-          lat: r.lat,
-          lng: r.lng,
-          rating: r.rating,
-          openHours: r.open_hours,
-          isOpen: r.is_open,
-          priceBand: r.price_band,
-        },
-        create: {
-          id: r.id,
-          name: r.name,
-          city: r.city,
-          cuisine: r.cuisine,
-          description: r.description,
-          lat: r.lat,
-          lng: r.lng,
-          rating: r.rating,
-          openHours: r.open_hours,
-          isOpen: r.is_open,
-          priceBand: r.price_band,
-        },
-      }),
-    ),
-  );
+  const restaurantBatches = chunkArray(rawRestaurants, SEED_BATCH_CONFIG.restaurantsBatchSize);
+  const dishBatches = chunkArray(rawDishes, SEED_BATCH_CONFIG.dishesBatchSize);
+  const intentBatches = chunkArray(rawIntents, SEED_BATCH_CONFIG.intentsBatchSize);
 
-  // Upsert dishes in batches of 250 so PostgreSQL transactions stay fast and clean
-  const BATCH_SIZE = 250;
-  for (let i = 0; i < rawDishes.length; i += BATCH_SIZE) {
-    const batch = rawDishes.slice(i, i + BATCH_SIZE);
-    await prisma.$transaction(
-      batch.map((d) =>
-        prisma.dish.upsert({
+  // 1. Restaurants FIRST (referenced by Dish.restaurantId)
+  let restaurantsDone = 0;
+  for (let idx = 0; idx < restaurantBatches.length; idx++) {
+    const batch = restaurantBatches[idx]!;
+    await prisma.$transaction(async (tx) => {
+      for (const r of batch) {
+        await tx.restaurant.upsert({
+          where: { id: r.id },
+          update: {
+            name: r.name,
+            city: r.city,
+            cuisine: r.cuisine,
+            description: r.description,
+            lat: r.lat,
+            lng: r.lng,
+            rating: r.rating,
+            openHours: r.open_hours,
+            isOpen: r.is_open,
+            priceBand: r.price_band,
+          },
+          create: {
+            id: r.id,
+            name: r.name,
+            city: r.city,
+            cuisine: r.cuisine,
+            description: r.description,
+            lat: r.lat,
+            lng: r.lng,
+            rating: r.rating,
+            openHours: r.open_hours,
+            isOpen: r.is_open,
+            priceBand: r.price_band,
+          },
+        });
+      }
+    }, SEED_BATCH_CONFIG.transactionOptions);
+    restaurantsDone += batch.length;
+    console.log(
+      `Seeded restaurants batch ${idx + 1}/${restaurantBatches.length} (${restaurantsDone}/${rawRestaurants.length})`,
+    );
+  }
+
+  // 2. Dishes SECOND (preserving raw allergens + conservative fish UNKNOWN status)
+  let dishesDone = 0;
+  for (let idx = 0; idx < dishBatches.length; idx++) {
+    const batch = dishBatches[idx]!;
+    await prisma.$transaction(async (tx) => {
+      for (const d of batch) {
+        const allergens = d.allergens.map((a) => a.toLowerCase());
+        const allergenInfoStatus = inferAllergenInfoStatus(d.name, allergens);
+        await tx.dish.upsert({
           where: { id: d.id },
           update: {
             restaurantId: d.restaurant_id,
@@ -90,8 +132,8 @@ export async function seedDatabase(datasetDir = resolveDatasetDir()) {
             vegType: d.veg_type,
             isJainFriendly: d.jain_friendly,
             spiceLevel: d.spice_level,
-            allergens: d.allergens.map((a) => a.toLowerCase()),
-            allergenInfoStatus: "COMPLETE",
+            allergens,
+            allergenInfoStatus,
             pricePaise: rupeesToPaise(d.price),
             prepMinutes: d.prep_minutes,
             rating: d.rating,
@@ -103,46 +145,60 @@ export async function seedDatabase(datasetDir = resolveDatasetDir()) {
             vegType: d.veg_type,
             isJainFriendly: d.jain_friendly,
             spiceLevel: d.spice_level,
-            allergens: d.allergens.map((a) => a.toLowerCase()),
-            allergenInfoStatus: "COMPLETE",
+            allergens,
+            allergenInfoStatus,
             pricePaise: rupeesToPaise(d.price),
             prepMinutes: d.prep_minutes,
             rating: d.rating,
             isAvailable: true,
           },
-        }),
-      ),
-    );
+        });
+      }
+    }, SEED_BATCH_CONFIG.transactionOptions);
+    dishesDone += batch.length;
+    if ((idx + 1) % 10 === 0 || idx === dishBatches.length - 1) {
+      console.log(
+        `Seeded dishes batch ${idx + 1}/${dishBatches.length} (${dishesDone}/${rawDishes.length})`,
+      );
+    }
   }
 
-  // Upsert all 40 evaluation intents as reproducible DB fixtures
-  await prisma.$transaction(
-    rawIntents.map((intent) => {
-      const templateKey = intent.text.trim().toLowerCase();
-      return prisma.evalIntent.upsert({
-        where: { id: intent.id },
-        update: {
-          diet: intent.profile.diet,
-          allergens: intent.profile.allergens.map((a) => a.toLowerCase()),
-          city: intent.profile.city,
-          budgetPaise: intent.profile.budget ? rupeesToPaise(intent.profile.budget) : null,
-          text: intent.text,
-          templateKey,
-          expectJson: intent.expect as Prisma.InputJsonValue,
-        },
-        create: {
-          id: intent.id,
-          diet: intent.profile.diet,
-          allergens: intent.profile.allergens.map((a) => a.toLowerCase()),
-          city: intent.profile.city,
-          budgetPaise: intent.profile.budget ? rupeesToPaise(intent.profile.budget) : null,
-          text: intent.text,
-          templateKey,
-          expectJson: intent.expect as Prisma.InputJsonValue,
-        },
-      });
-    }),
-  );
+  // 3. Evaluation intents THIRD (all 40 rows preserved verbatim)
+  let intentsDone = 0;
+  for (let idx = 0; idx < intentBatches.length; idx++) {
+    const batch = intentBatches[idx]!;
+    await prisma.$transaction(async (tx) => {
+      for (const intent of batch) {
+        const templateKey = intent.text.trim().toLowerCase();
+        await tx.evalIntent.upsert({
+          where: { id: intent.id },
+          update: {
+            diet: intent.profile.diet,
+            allergens: intent.profile.allergens.map((a) => a.toLowerCase()),
+            city: intent.profile.city,
+            budgetPaise: intent.profile.budget ? rupeesToPaise(intent.profile.budget) : null,
+            text: intent.text,
+            templateKey,
+            expectJson: intent.expect as Prisma.InputJsonValue,
+          },
+          create: {
+            id: intent.id,
+            diet: intent.profile.diet,
+            allergens: intent.profile.allergens.map((a) => a.toLowerCase()),
+            city: intent.profile.city,
+            budgetPaise: intent.profile.budget ? rupeesToPaise(intent.profile.budget) : null,
+            text: intent.text,
+            templateKey,
+            expectJson: intent.expect as Prisma.InputJsonValue,
+          },
+        });
+      }
+    }, SEED_BATCH_CONFIG.transactionOptions);
+    intentsDone += batch.length;
+    console.log(
+      `Seeded intents batch ${idx + 1}/${intentBatches.length} (${intentsDone}/${rawIntents.length})`,
+    );
+  }
 
   return {
     restaurants: rawRestaurants.length,

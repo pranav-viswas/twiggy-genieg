@@ -50,7 +50,7 @@ describe.skipIf(!hasDatabase)("Database integrity & seed repeatability (Phase 1)
     expect(intent6?.text).toContain("Spice House 7");
   });
 
-  it("preserves raw empty allergens on Fish Fry (documented safety gap)", async () => {
+  it("preserves raw empty allergens on Fish Fry and marks allergenInfoStatus UNKNOWN", async () => {
     const fishFryDishes = await prisma.dish.findMany({
       where: { name: { contains: "Fish Fry", mode: "insensitive" } },
       take: 10,
@@ -58,6 +58,7 @@ describe.skipIf(!hasDatabase)("Database integrity & seed repeatability (Phase 1)
     expect(fishFryDishes.length).toBeGreaterThan(0);
     for (const dish of fishFryDishes) {
       expect(dish.allergens).not.toContain("fish");
+      expect(dish.allergenInfoStatus).toBe("UNKNOWN");
     }
   });
 });

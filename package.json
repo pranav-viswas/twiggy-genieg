@@ -22,6 +22,7 @@
     "db:migrate:deploy": "pnpm --filter @twiggy/db db:migrate:deploy",
     "db:seed": "pnpm --filter @twiggy/db db:seed",
     "db:verify": "pnpm --filter @twiggy/db db:verify",
+    "db:verify:readonly": "pnpm --filter @twiggy/db db:verify:readonly",
     "dev:api": "pnpm --filter @twiggy/api dev",
     "dev:web": "pnpm --filter @twiggy/web dev"
   },

@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@fastify/cors": "^11.0.1",
+    "@google/genai": "^1.20.0",
+    "@modelcontextprotocol/sdk": "^1.25.0",
     "@twiggy/db": "workspace:*",
     "@twiggy/shared": "workspace:*",
     "fastify": "^5.2.1",

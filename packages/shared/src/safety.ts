@@ -16,10 +16,31 @@ export interface SafetyCheckResult {
 /**
  * Conservative fish-allergen detection policy (Mandatory Correction B):
  * In twiggy_genie_v1, "Fish Fry" dishes carry empty allergen arrays [].
- * We preserve raw dataset values, AND conservatively block fish-named dishes
- * whenever the authenticated user lists a "fish" allergen.
+ * We preserve raw dataset values, mark their allergenInfoStatus as "UNKNOWN",
+ * AND conservatively block fish-named dishes whenever a user lists a "fish" allergen.
  */
-const FISH_NAME_PATTERN = /\b(fish|salmon|tuna|cod|mackerel|sardine|pomfret|surmai|rohu|hilsa|rawas|kingfish)\b/i;
+export const FISH_NAME_PATTERN =
+  /\b(fish|salmon|tuna|cod|mackerel|sardine|pomfret|surmai|rohu|hilsa|rawas|kingfish)\b/i;
+
+/**
+ * Returns true when a dish name indicates fish/seafood finfish, yet the raw
+ * allergen array does not include "fish".
+ */
+export function isFishAllergenMetadataMissing(dishName: string, allergens: string[]): boolean {
+  if (!FISH_NAME_PATTERN.test(dishName)) return false;
+  return !allergens.some((a) => a.trim().toLowerCase() === "fish");
+}
+
+/**
+ * Infers conservative AllergenInfoStatus for seeded dataset dishes without
+ * mutating the original raw allergens array.
+ */
+export function inferAllergenInfoStatus(
+  dishName: string,
+  allergens: string[],
+): AllergenInfoStatus {
+  return isFishAllergenMetadataMissing(dishName, allergens) ? "UNKNOWN" : "COMPLETE";
+}
 
 export function isDietCompatible(
   userDiet: UserDiet,

@@ -1,3 +1,4 @@
+import { isFishAllergenMetadataMissing } from "@twiggy/shared";
 import { prisma } from "./index.js";
 import { seedDatabase } from "./seed.js";
 
@@ -28,6 +29,16 @@ async function main() {
   const spiceZeroCount = await prisma.dish.count({ where: { spiceLevel: 0 } });
   const r007 = await prisma.restaurant.findUnique({ where: { id: "R007" } });
   const d0001 = await prisma.dish.findUnique({ where: { id: "D0001" } });
+  const intent6 = await prisma.evalIntent.findUnique({ where: { id: 6 } });
+  const allDishes = await prisma.dish.findMany({
+    select: { id: true, name: true, allergens: true, allergenInfoStatus: true },
+  });
+  const fishDishesMissingMeta = allDishes.filter((d) =>
+    isFishAllergenMetadataMissing(d.name, d.allergens),
+  );
+  const fishDishesNotUnknown = fishDishesMissingMeta.filter(
+    (d) => d.allergenInfoStatus !== "UNKNOWN",
+  );
 
   console.log(
     JSON.stringify(
@@ -39,6 +50,10 @@ async function main() {
         spiceLevelZeroDishes: spiceZeroCount,
         r007Name: r007?.name,
         d0001Name: d0001?.name,
+        d0001RestaurantId: d0001?.restaurantId,
+        intent6ContainsSpiceHouse7: intent6?.text.includes("Spice House 7") ?? false,
+        fishDishesMissingAllergenCount: fishDishesMissingMeta.length,
+        fishDishesWrongStatusCount: fishDishesNotUnknown.length,
       },
       null,
       2,
@@ -60,6 +75,26 @@ async function main() {
   }
   if (spiceZeroCount === 0) {
     throw new Error("Expected spice_level = 0 dishes to be preserved verbatim.");
+  }
+  if (closedCount !== 9) {
+    throw new Error(`Expected exactly 9 closed restaurants, got ${closedCount}`);
+  }
+  if (r007?.name !== "Dosa Junction 7") {
+    throw new Error(`Expected R007 name to be "Dosa Junction 7", got ${JSON.stringify(r007?.name)}`);
+  }
+  if (d0001?.restaurantId !== "R001") {
+    throw new Error(`Expected D0001 to belong to R001, got ${JSON.stringify(d0001?.restaurantId)}`);
+  }
+  if (!intent6?.text.includes("Spice House 7")) {
+    throw new Error(`Expected Intent 6 text to contain "Spice House 7", got ${JSON.stringify(intent6?.text)}`);
+  }
+  if (fishDishesMissingMeta.length === 0) {
+    throw new Error("Expected fish-named dishes missing 'fish' allergen to be present in dataset.");
+  }
+  if (fishDishesNotUnknown.length > 0) {
+    throw new Error(
+      `Expected all fish-named dishes missing 'fish' allergen to have allergenInfoStatus === "UNKNOWN", found ${fishDishesNotUnknown.length} with another status.`,
+    );
   }
 
   console.log("All Phase 1 DB verification checks passed.");

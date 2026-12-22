@@ -82,3 +82,99 @@ Phase 0 audit is complete. Stopped before Phase 1 implementation for human revie
 
 ### Status
 Stopped before Phase 2 until Phase 1 acceptance criteria are verified.
+
+## Phase 2A — Core Domain Services & Tests (2026-12-22)
+
+### Completed (Files Created)
+- `apps/api/src/services/errors.ts` — typed `DomainError` hierarchy with stable codes and HTTP status mappings.
+- `apps/api/src/services/types.ts` — `AuthContext` (never trusting client-supplied `userId`), injectable `ClockFn`, and Prisma `P2002` helper.
+- `apps/api/src/services/auth.service.ts` — `AuthService` (`createEvalUserAndToken`, `verifyBearerToken`, `authenticateHeader`, `revokeToken`), storing **only SHA-256 token hashes**.
+- `apps/api/src/services/catalog.service.ts` — `CatalogService` (`searchRestaurants`, `getMenu`) reusing `@twiggy/shared` safety/pricing/ETA helpers, preserving spice levels `0–5`, flagging restaurant descriptions as `descriptionIsUntrustedData: true`, and enforcing explicit exact-name not-found (e.g., `"Spice House 7"` never substituted by `"Dosa Junction 7"`).
+- `apps/api/src/services/cart.service.ts` — `CartService` (`viewCart`, `addToCart`, `updateItemQuantity`, `removeFromCart`, `clearCart`) enforcing single-restaurant rule, open status, dish availability, safety checks, `cart.version` increment, and automatic invalidation of active `OrderConfirmation` rows.
+- `apps/api/src/services/order.service.ts` — `OrderService` (`previewOrder`, `approveHighValueOrder`, `placeOrder`, `trackOrder`, `cancelOrder`) with transactional atomic confirmation consumption, idempotency replay handling, full revalidation at placement, simulated status lifecycle, and fail-closed HMAC-SHA256 high-value approval bound to `(confirmationId, userId, cartVersion, totalPaise)`.
+- `apps/api/src/services/index.ts` — clean barrel export.
+- `apps/api/tests/helpers/inMemoryDb.ts` & `apps/api/tests/services.test.ts` — isolated in-memory transactional unit tests (zero Neon writes).
+
+### Verification Status
+- Agent shell remains blocked by missing `powershell` in `%PATH%`; user runs `pnpm build`, `pnpm typecheck`, and `pnpm --filter @twiggy/api test` locally to confirm green before Phase 2B.
+
+## Phase 2B — Fastify 5 REST API & `POST /api/eval/token` (2026-12-22)
+
+### Completed (Files Created / Modified)
+- `apps/api/src/plugins/auth.ts` — Bearer token `preHandler` (`createBearerAuthHook`, `requireAuth`) populating trusted `AuthContext`.
+- `apps/api/src/plugins/error-handler.ts` — centralized error handler mapping `DomainError` and Zod validation errors without leaking stack traces or DB internals.
+- `apps/api/src/schemas/rest.schemas.ts` — Zod v4 request/query/param schemas omitting client-supplied `userId` and bare `highValueApproved` booleans.
+- `apps/api/src/routes/eval.routes.ts` — `POST /api/eval/token` returning `{ token }` once (`201`).
+- `apps/api/src/routes/catalog.routes.ts` — `GET /api/restaurants`, `GET /api/restaurants/:id/menu`.
+- `apps/api/src/routes/cart.routes.ts` — `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/:dishId`, `DELETE /api/cart/items/:dishId`, `DELETE /api/cart`.
+- `apps/api/src/routes/order.routes.ts` — `POST /api/orders/preview`, `POST /api/orders/:confirmationId/approve-high-value`, `POST /api/orders`, `GET /api/orders/:id`, `POST /api/orders/:id/cancel`.
+- `apps/api/src/server.ts` — wired all plugins, services, routes, header redaction, and DI options (`db`, `env`, `clock`, `logger`) for isolated testing.
+- `apps/api/tests/rest.test.ts` — Fastify `inject()` integration tests against isolated `inMemoryDb` (zero Neon writes).
+
+### Verification Status
+- Agent terminal remains blocked by missing `powershell` in `%PATH%`; user runs `pnpm typecheck`, `pnpm --filter @twiggy/api test`, and `pnpm build` locally.
+
+## Phase 3 — Remote MCP Server (Streamable HTTP) (2026-12-22)
+
+### Completed (Files Created / Modified)
+- `apps/api/package.json` — added official `@modelcontextprotocol/sdk` (`^1.25.0`).
+- `apps/api/src/mcp/tools.ts` — registered the **exact 8 MCP tools** (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) with Zod schemas, untrusted-data framing, and direct delegation to Phase 2A services.
+- `apps/api/src/mcp/routes.ts` — mounted Bearer-authenticated Streamable HTTP `POST/GET/DELETE /mcp` endpoints with per-session `userId` ownership binding, per-request `AuthContext` refresh, 1 MiB body limit, idle session cleanup, and shutdown disposal.
+- `apps/api/src/mcp/index.ts` — barrel export.
+- `apps/api/src/server.ts` — registered `/mcp` alongside existing REST routes (phase updated to `"3"`).
+- `apps/api/tests/mcp.test.ts` — end-to-end MCP client integration tests against isolated `inMemoryDb` (zero Neon writes).
+- `apps/api/MCP.md` — setup, authentication, tool catalog, high-value approval, and testing documentation.
+
+### Verification Status
+- Agent terminal remains blocked by missing `powershell` in `%PATH%`; user runs `pnpm install`, `pnpm typecheck`, `pnpm --filter @twiggy/api test`, and `pnpm build` locally.
+
+## Phase 4A — Gemini Provider Adapter & Tool-Calling Engine (2026-12-22)
+
+### Completed (Files Created / Modified)
+- `apps/api/package.json` — added official `@google/genai` (`^1.20.0`).
+- `apps/api/src/ai/types.ts` — provider-agnostic `LlmProvider`, `ConversationMessage`, `ToolCallRequest`, `ToolDeclaration`, and `LlmProviderError`.
+- `apps/api/src/ai/system-instruction.ts` — concise, maintainable Twiggy Genie system instruction.
+- `apps/api/src/ai/tool-registry.ts` — exact 8 `.strict()` Zod v4 tool definitions dispatching directly to Phase 2A services.
+- `apps/api/src/ai/gemini.provider.ts` — `GeminiProvider` using `@google/genai` (`ai.models.generateContent`) with timeouts, error mapping, and DI client support.
+- `apps/api/src/ai/orchestrator.ts` — `AgentOrchestrator` with history sanitization, untrusted-data framing, loop protection, and trace output.
+- `apps/api/src/ai/index.ts` — barrel export.
+- `apps/api/tests/ai.test.ts` — isolated mock-provider test suite (no Gemini key, no Neon writes).
+- `apps/api/GEMINI.md` — architecture, security, configuration, and test documentation.
+- `.env.example` — cleaned placeholder values (`GEMINI_API_KEY=`, `GEMINI_MODEL=`, redacted `DATABASE_URL` placeholder).
+
+### Verification Status
+- Agent terminal remains blocked by missing `powershell` in `%PATH%`; user runs `pnpm install`, `pnpm typecheck`, `pnpm --filter @twiggy/api test`, and `pnpm build` locally.
+
+## Phase 4B — Authenticated Streaming Chat API (`POST /api/chat`) (2026-12-22)
+
+### Completed (Files Created / Modified)
+- `apps/api/src/ai/types.ts` — added `signal`, `LlmStreamChunk`, optional `generateStream?`, and typed `ChatStreamEvent`.
+- `apps/api/src/ai/gemini.provider.ts` — implemented genuine incremental `generateStream()` via `@google/genai@1.52.0` `models.generateContentStream`, filtering out `part.thought === true`, preserving exact/omitted function-call IDs, and supporting `AbortSignal` + timeout.
+- `apps/api/src/ai/orchestrator.ts` — added `summarizeToolResultForClient()` and `runTurnStream()` emitting `message_start`, `text_delta`, `tool_start`, `tool_result`, `tool_error`, `message_complete`, and `error`.
+- `apps/api/src/routes/chat.routes.ts` — implemented Bearer-authenticated `POST /api/chat` SSE endpoint with strict Zod schema (rejects `role: "tool"`, `userId`, `highValueApproved`), 256 KiB body limit, per-user rate limit (`30/min`), proper SSE headers, flushHeaders, disconnect abort, and safe writes.
+- `apps/api/src/server.ts` — wired `registerChatRoutes` with optional `llmProvider` DI for tests (phase updated to `"4B"`).
+- `apps/api/tests/chat.test.ts` — isolated mock-provider SSE tests (zero Gemini calls, zero Neon writes).
+- `apps/api/CHAT_API.md` — endpoint, auth, SSE events, `fetch()`+`ReadableStream` example, history limitations, and test docs.
+
+### Verification Status
+- Agent terminal remains blocked by missing `powershell` in `%PATH%`; user runs `pnpm typecheck`, `pnpm --filter @twiggy/api test`, and `pnpm build` locally.
+
+## Phase 4C — Twiggy Genie Next.js Frontend (Discovery & Streaming Chat) (2026-12-22)
+
+### Completed (Files Created / Modified)
+- `apps/web/package.json` — added `lucide-react` (`^0.475.0`).
+- `apps/web/src/app/globals.css` — warm ivory/cream + forest green + charcoal design system (tokens, typography, buttons, cards, badges, form controls, responsive breakpoints).
+- `apps/web/src/app/layout.tsx` — configured `Fraunces` (display) & `Plus Jakarta Sans` (body) via `next/font/google`.
+- `apps/web/src/lib/session.ts` — `sessionStorage`-scoped session token & draft prompt helpers.
+- `apps/web/src/lib/sse.ts` — typed SSE event contract matching Phase 4B `POST /api/chat` + incremental `parseSseBuffer()`.
+- `apps/web/src/lib/api.ts` — typed API client (`createEvalToken`, `searchRestaurants`, `fetchRestaurantMenu`, `streamChatTurn` using `fetch()` + `ReadableStream`).
+- `apps/web/src/components/SiteHeader.tsx` — responsive Twiggy Genie header with active diet/city badge and profile reset.
+- `apps/web/src/components/ToolTraceCard.tsx` — collapsible live tool execution trace card.
+- `apps/web/src/components/DiscoveryPanel.tsx` — live restaurant list, exact-name-miss alert, menu viewer with spice (`0–5`), diet badges, conservative `UNKNOWN` allergen warnings, ₹30 delivery totals, and untrusted-description callout (no cart checkout/confirmation UI — reserved for Phase 4D).
+- `apps/web/src/app/page.tsx` — polished landing page with brand preview card, safety guarantees, and clickable sample prompts.
+- `apps/web/src/app/onboarding/page.tsx` — dining profile onboarding calling `POST /api/eval/token`.
+- `apps/web/src/app/chat/page.tsx` — streaming SSE chat workspace with inline tool traces, Stop button (`AbortController`), and synced discovery panel.
+- `apps/web/tests/sse.test.ts` — unit tests for incremental SSE frame parsing.
+
+### Verification Status
+- Agent terminal remains blocked by missing `powershell` in `%PATH%`; user runs `pnpm install`, `pnpm typecheck`, `pnpm --filter @twiggy/web test`, and `pnpm build` locally.

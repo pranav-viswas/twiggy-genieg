@@ -1,12 +1,45 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
-import { apiEnvSchema } from "@twiggy/shared";
+import { apiEnvSchema, type ApiEnv } from "@twiggy/shared";
+import type { PrismaClient } from "@twiggy/db";
+import type { LlmProvider } from "./ai/index.js";
+import { registerMcpRoutes } from "./mcp/index.js";
+import { createBearerAuthHook } from "./plugins/auth.js";
+import { registerErrorHandler } from "./plugins/error-handler.js";
+import { registerCartRoutes } from "./routes/cart.routes.js";
+import { registerCatalogRoutes } from "./routes/catalog.routes.js";
+import { registerChatRoutes } from "./routes/chat.routes.js";
+import { registerEvalRoutes } from "./routes/eval.routes.js";
+import { registerOrderRoutes } from "./routes/order.routes.js";
+import {
+  AuthService,
+  CartService,
+  CatalogService,
+  OrderService,
+  type ClockFn,
+} from "./services/index.js";
 
-export function buildServer() {
-  const env = apiEnvSchema.parse(process.env);
+export interface BuildServerOptions {
+  db: PrismaClient;
+  env?: ApiEnv;
+  clock?: ClockFn;
+  logger?: boolean;
+  /** Optional injected LLM provider for isolated chat streaming tests. */
+  llmProvider?: LlmProvider;
+  chatMaxIterations?: number;
+}
+
+export function buildServer(options: BuildServerOptions) {
+  const env = options.env ?? apiEnvSchema.parse(process.env);
   const app = Fastify({
-    logger: { level: env.LOG_LEVEL },
+    logger:
+      options.logger === false
+        ? false
+        : {
+            level: env.LOG_LEVEL,
+            redact: ["req.headers.authorization", "req.headers.cookie"],
+          },
   });
 
   app.setValidatorCompiler(validatorCompiler);
@@ -17,26 +50,67 @@ export function buildServer() {
     credentials: true,
   });
 
+  registerErrorHandler(app);
+
+  // Authoritative domain services (single source of truth for REST, MCP, and web app).
+  const authService = new AuthService(options.db, {
+    clock: options.clock,
+    defaultTokenTtlHours: env.EVAL_TOKEN_TTL_HOURS,
+  });
+  const catalogService = new CatalogService(options.db);
+  const cartService = new CartService(options.db, { clock: options.clock });
+  const orderService = new OrderService(options.db, {
+    approvalSecret: env.APPROVAL_SECRET,
+    confirmationTtlMinutes: env.ORDER_CONFIRMATION_TTL_MINUTES,
+    clock: options.clock,
+  });
+
+  const bearerAuth = createBearerAuthHook(authService);
+
   app.get("/health", async () => ({
     status: "ok",
     service: "twiggy-api",
-    phase: 1,
+    phase: "4B",
     timestamp: new Date().toISOString(),
   }));
 
-  return { app, env };
+  registerEvalRoutes(app, authService);
+  registerCatalogRoutes(app, catalogService, bearerAuth);
+  registerCartRoutes(app, cartService, bearerAuth);
+  registerOrderRoutes(app, orderService, bearerAuth);
+  registerChatRoutes(app, {
+    catalogService,
+    cartService,
+    orderService,
+    bearerAuth,
+    llmProvider: options.llmProvider,
+    maxIterations: options.chatMaxIterations,
+  });
+  registerMcpRoutes(app, {
+    catalogService,
+    cartService,
+    orderService,
+    bearerAuth,
+  });
+
+  return {
+    app,
+    env,
+    services: { authService, catalogService, cartService, orderService },
+  };
 }
 
 const isMain = process.argv[1]?.endsWith("server.js") || process.argv[1]?.endsWith("server.ts");
 if (isMain) {
-  const { app, env } = buildServer();
-  app
-    .listen({ port: env.API_PORT, host: env.API_HOST })
-    .then((address) => {
-      app.log.info(`Twiggy API listening at ${address}`);
+  import("@twiggy/db")
+    .then(({ prisma }) => {
+      const { app, env } = buildServer({ db: prisma });
+      return app.listen({ port: env.API_PORT, host: env.API_HOST }).then((address) => {
+        app.log.info(`Twiggy API listening at ${address}`);
+      });
     })
     .catch((err) => {
-      app.log.error(err);
+      console.error("Failed to start Twiggy API:", err);
       process.exit(1);
     });
 }

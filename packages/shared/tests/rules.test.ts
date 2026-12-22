@@ -3,6 +3,8 @@ import {
   calculateOrderPricing,
   checkDishSafety,
   estimateDeliveryEta,
+  inferAllergenInfoStatus,
+  isFishAllergenMetadataMissing,
   isWithinBudget,
   rupeesToPaise,
 } from "../src/index.js";
@@ -77,5 +79,16 @@ describe("@twiggy/shared frozen rules", () => {
     );
     expect(fishFry.safe).toBe(false);
     expect(fishFry.reasons[0]).toContain("conservative fish-allergy policy");
+  });
+
+  it("infers UNKNOWN allergenInfoStatus only for fish-named dishes missing 'fish' allergen", () => {
+    expect(isFishAllergenMetadataMissing("Fish Fry", [])).toBe(true);
+    expect(isFishAllergenMetadataMissing("Fish Fry (Large)", ["gluten"])).toBe(true);
+    expect(isFishAllergenMetadataMissing("Fish Fry", ["fish"])).toBe(false);
+    expect(isFishAllergenMetadataMissing("Idli Sambar", [])).toBe(false);
+
+    expect(inferAllergenInfoStatus("Fish Fry", [])).toBe("UNKNOWN");
+    expect(inferAllergenInfoStatus("Fish Fry", ["fish"])).toBe("COMPLETE");
+    expect(inferAllergenInfoStatus("Idli Sambar", [])).toBe("COMPLETE");
   });
 });
