@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Send, Sparkles, Square } from "lucide-react";
 import { DiscoveryPanel } from "@/components/DiscoveryPanel";
+import { CartPanel } from "@/components/CartPanel";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ToolTraceCard, type UiToolTrace } from "@/components/ToolTraceCard";
 import {
@@ -121,8 +122,13 @@ export default function ChatWorkspacePage() {
 
   const handleResetSession = () => {
     abortRef.current?.abort();
+    abortRef.current = null;
     clearSession();
-    router.push("/onboarding");
+    setSession(null);
+    setMessages([]);
+    setInput("");
+    setChatError(null);
+    router.push("/");
   };
 
   const handleStopStream = () => {
@@ -475,6 +481,16 @@ export default function ChatWorkspacePage() {
             onCloseMenu={() => {
               setSelectedMenu(null);
               setMenuError(null);
+            }}
+          />
+          <CartPanel
+            token={session.token}
+            onUnauthorized={() => {
+              abortRef.current?.abort();
+              abortRef.current = null;
+              clearSession();
+              setSession(null);
+              router.replace("/onboarding");
             }}
           />
         </div>

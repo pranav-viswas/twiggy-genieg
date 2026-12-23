@@ -46,7 +46,7 @@ export function SiteHeader({
           ) : null}
           {onResetSession ? (
             <button type="button" className="btn btn-ghost btn-sm" onClick={onResetSession}>
-              Change profile
+              Log out
             </button>
           ) : null}
           {showWorkspaceLink ? (
