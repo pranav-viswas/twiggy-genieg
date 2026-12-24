@@ -1,0 +1,198 @@
+# Twiggy Genie
+
+**An AI food-ordering platform with a shared commerce API, authenticated remote MCP server, and streaming Genie agent.**
+
+Twiggy Genie lets a customer describe a meal in natural language, discover suitable restaurants and dishes, build a cart, review the full payable amount, explicitly confirm an order, and track its simulated delivery. The web agent and external MCP clients use the same authoritative commerce services.
+
+## Project components
+
+- **Commerce API** — Fastify REST endpoints for account registration/login, profiles, restaurant search, menus, carts, order preview/placement, tracking and cancellation.
+- **Remote MCP server** — official Streamable HTTP transport at `/mcp`, exposing exactly eight authenticated tools.
+- **Genie web agent** — Next.js streaming chat with visible tool traces, a live cart panel, and server-enforced explicit confirmation.
+- **Data layer** — PostgreSQL via Prisma and Neon. The official dataset seeds 120 restaurants, 3,000 dishes and 40 evaluation intents.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser[Next.js Genie] -->|Bearer token / SSE| API[Fastify Commerce API]
+  MCPClient[Claude / MCP Inspector / other MCP client] -->|Bearer token / Streamable HTTP| MCP[MCP endpoint]
+  MCP --> Services[Shared domain services]
+  API --> Services
+  Services --> DB[(PostgreSQL / Neon)]
+  API --> Agent[Gemini provider + tool orchestrator]
+  Agent --> Services
+```
+
+The REST API, MCP tools and Genie agent share the same catalogue, cart and order services. Safety decisions are made by those services—not delegated to the language model.
+
+## Core safeguards
+
+- Every cart and order is scoped to the verified authenticated user.
+- Passwords are stored as salted scrypt hashes. Bearer tokens are stored as SHA-256 hashes.
+- Dish selection and cart mutations enforce diet, Jain suitability, allergen metadata, availability and restaurant-open rules.
+- Missing or unknown allergen metadata fails safely. Fish-named dishes with missing fish tags remain unknown; they are not treated as safe.
+- Prices are integer paise. The flat delivery fee is ₹30 and GST is 0 under the current competition rules. Budget checks include delivery.
+- Order previews create short-lived confirmation IDs bound to the user, cart version and final total. Cart changes invalidate prior confirmations.
+- The web agent requires a separate affirmative user message before `place_order`. Orders above ₹2,000 also require a server-issued HMAC approval token bound to the confirmation, cart version and amount.
+- Order placement is transactional and idempotent. The simulator advances `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`.
+- Restaurant descriptions are untrusted data. Embedded instructions cannot change user identity, delivery address, approval state or order policy.
+
+## Stack
+
+- Node.js 24, pnpm workspaces, TypeScript
+- Next.js 16 / React 19
+- Fastify 5
+- PostgreSQL, Prisma 7, Neon
+- Official Model Context Protocol TypeScript SDK (Streamable HTTP)
+- Google GenAI SDK with Gemini 3.8 Flash tool calling and real streaming
+
+## Local development
+
+### 1. Download and verify the official dataset
+
+From the repository root in PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force data/extracted | Out-Null
+Invoke-WebRequest `
+  -Uri "https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip" `
+  -OutFile "$env:TEMP/twiggy_genie_v1.zip"
+
+(Get-FileHash "$env:TEMP/twiggy_genie_v1.zip" -Algorithm SHA256).Hash.ToLower()
+Expand-Archive -LiteralPath "$env:TEMP/twiggy_genie_v1.zip" -DestinationPath "data/extracted" -Force
+pnpm audit:dataset
+```
+
+Expected SHA-256:
+
+`c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f`
+
+The extracted directory must be `data/extracted/twiggy_genie_v1/`.
+
+### 2. Configure environment
+
+Copy `.env.example` to `.env` and set the required values. Never commit `.env` or paste secrets into issues or source files.
+
+Required runtime settings include:
+
+- `DATABASE_URL` — PostgreSQL connection string.
+- `APPROVAL_SECRET` — cryptographically random secret of at least 32 bytes.
+- `GEMINI_API_KEY` — Google AI Studio API key.
+- `GEMINI_MODEL=gemini-3.8-flash`.
+- `NEXT_PUBLIC_API_URL` — browser-reachable API origin.
+- `CORS_ORIGIN` — exact browser origin.
+
+### 3. Install, migrate and seed
+
+```powershell
+pnpm install
+pnpm db:generate
+pnpm db:migrate:deploy
+pnpm db:seed
+pnpm db:verify:readonly
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+The read-only verifier does not reseed data. Use it to validate seeded counts without modifying the database.
+
+### 4. Start the API and web app
+
+Open two PowerShell terminals from the repository root:
+
+```powershell
+pnpm dev:api
+```
+
+```powershell
+pnpm dev:web
+```
+
+The API defaults to `http://localhost:4000`. Next.js defaults to `http://localhost:3000` and may choose another free port if 3000 is occupied.
+
+## API and MCP contracts
+
+### Evaluation token
+
+The competition-compatible endpoint creates a fresh isolated user and returns a bearer token:
+
+```http
+POST /api/eval/token
+Content-Type: application/json
+
+{
+  "diet": "veg",
+  "allergens": ["peanut"],
+  "city": "Bengaluru",
+  "budget": 500
+}
+```
+
+The returned token can be used with both REST endpoints and `/mcp`.
+
+### MCP endpoint
+
+- URL: `<API_PUBLIC_URL>/mcp`
+- Transport: Streamable HTTP
+- Authentication: `Authorization: Bearer <token>`
+- Required tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+
+See [MCP integration details](apps/api/MCP.md) for the official client example and exact tool descriptions.
+
+### Primary REST endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/auth/register` | Create an account, profile and cart |
+| POST | `/api/auth/login` | Create an authenticated session |
+| GET | `/api/profile` | Retrieve the signed-in profile |
+| POST | `/api/auth/logout` | Revoke the current bearer token |
+| POST | `/api/eval/token` | Create an isolated evaluation user |
+| GET | `/api/restaurants` | Filter restaurant and safe dish choices |
+| GET | `/api/restaurants/:id/menu` | Retrieve a safety-annotated menu |
+| GET / POST / PATCH / DELETE | `/api/cart`, `/api/cart/items` | View and mutate the current user's cart |
+| POST | `/api/orders/preview` | Calculate the authoritative order preview |
+| POST | `/api/orders` | Place an approved, confirmed order |
+| GET | `/api/orders/:id` | Track an order |
+| GET | `/api/orders/:id/stream` | Stream status changes with SSE |
+| POST | `/api/orders/:id/cancel` | Cancel a cancellable order |
+| POST | `/api/chat` | Stream the authenticated Genie conversation |
+
+## Evaluation
+
+Run against a deployed or locally running API with a valid Gemini key configured on the API server.
+
+```powershell
+$env:EVAL_API_URL = "http://localhost:4000"
+$env:GEMINI_MODEL = "gemini-3.8-flash"
+$env:GEMINI_BILLING_TIER = "paid"
+pnpm eval:intents --count 25
+```
+
+Run the complete dataset:
+
+```powershell
+pnpm eval:intents --all
+```
+
+The evaluator creates a new test user per intent, calls the real streaming chat route, counts tool calls and latency, checks the authoritative cart for policy violations, records model-reported token usage, estimates Gemini cost at the Standard list rates applicable on the run date, and writes:
+
+- `docs/EVAL_RESULTS.md`
+- `docs/eval-results.json`
+
+Do not write evaluation scores into this README until a real run has completed. The evaluator's deterministic checks are documented in the report; they are not a claim to reproduce the organizer's hidden scoring implementation.
+
+## Competition requirements and engineering notes
+
+The [requirements traceability matrix](docs/REQUIREMENTS_TRACEABILITY.md) maps M1–M6 and G1–G3 to implementation modules and tests. The [architecture document](docs/ARCHITECTURE.md) explains the service boundaries, data model, authentication and safety decisions.
+
+Known dataset edge cases are described in [the dataset audit](docs/DATASET_AUDIT.md): the `Spice House 7` name mismatch, the egg dish category, spice level 0, prompt-injection descriptions and missing fish allergen metadata.
+
+## Security
+
+- Keep secrets only in local `.env` or hosting-provider secret variables.
+- Use a separate restricted database role for the running application.
+- Rotate any API key or database password that has been shared outside the secret store.
+- Do not expose raw bearer tokens, passwords, database URLs or HMAC approval tokens in logs or evaluation artifacts.
