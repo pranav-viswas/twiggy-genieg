@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CITY_CENTER_COORDS,
   calculateOrderPricing,
   checkDishSafety,
   estimateDeliveryEta,
@@ -41,6 +42,26 @@ describe("@twiggy/shared frozen rules", () => {
     });
     expect(eta.roadDistanceKm).toBeGreaterThan(eta.straightLineKm);
     expect(eta.totalEtaMinutes).toBe(eta.prepMinutes + eta.travelMinutes);
+  });
+
+  it("uses a deterministic synthetic city-center destination only when user coordinates are absent", () => {
+    const restaurant = { lat: 13.04221, lng: 77.61355 };
+    const fallback = estimateDeliveryEta({
+      prepMinutes: 12,
+      restaurantCoords: restaurant,
+      city: "Bengaluru",
+    });
+    const explicitTestDestination = estimateDeliveryEta({
+      prepMinutes: 12,
+      restaurantCoords: restaurant,
+      userCoords: CITY_CENTER_COORDS.Bengaluru,
+      city: "Bengaluru",
+    });
+
+    // City-only evaluation profiles have no address/coordinates. Their ETA must be
+    // deterministic and based on the documented simulation point, not a fake address.
+    expect(fallback).toEqual(explicitTestDestination);
+    expect(fallback.totalEtaMinutes).toBe(fallback.prepMinutes + fallback.travelMinutes);
   });
 
   it("maps eggetarian and jain diets properly", () => {
