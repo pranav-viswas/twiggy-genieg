@@ -61,12 +61,20 @@ export default function ChatWorkspacePage() {
   const [loadingMenu, setLoadingMenu] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
 
-  const runRestaurantSearch = useCallback(async (token: string, query?: string) => {
+  const runRestaurantSearch = useCallback(async (
+    token: string,
+    query?: string,
+    priceBand?: 1 | 2 | 3,
+  ) => {
     setLoadingList(true);
     setListError(null);
     setExactMissMessage(null);
     try {
-      const res = await searchRestaurants(token, query ? { query } : undefined);
+      const params = {
+        ...(query ? { query } : {}),
+        ...(priceBand !== undefined ? { priceBand } : {}),
+      };
+      const res = await searchRestaurants(token, Object.keys(params).length > 0 ? params : undefined);
       setRestaurants(res.restaurants);
       if (res.exactMatchRequested && res.exactMatchFound === false && res.message) {
         setExactMissMessage(res.message);
@@ -534,7 +542,7 @@ export default function ChatWorkspacePage() {
             selectedMenu={selectedMenu}
             loadingMenu={loadingMenu}
             menuError={menuError}
-            onSearch={(q) => void runRestaurantSearch(session.token, q || undefined)}
+            onSearch={(q, priceBand) => void runRestaurantSearch(session.token, q || undefined, priceBand)}
             onSelectRestaurant={(id) => void handleOpenMenu(id)}
             onCloseMenu={() => {
               setSelectedMenu(null);
