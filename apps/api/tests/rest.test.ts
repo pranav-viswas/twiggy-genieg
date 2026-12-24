@@ -37,6 +37,7 @@ function createTestServer() {
         lng: 77.5946,
         isOpen: true,
         rating: 4.7,
+        priceBand: 1,
       },
       {
         id: "R007",
@@ -63,6 +64,7 @@ function createTestServer() {
         cuisine: "Seafood",
         isOpen: true,
         rating: 4.5,
+        priceBand: 3,
       },
       {
         id: "R023",
@@ -345,6 +347,41 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     expect(vegOnly.statusCode).toBe(200);
     expect(vegOnly.json<{ restaurants: Array<{ id: string }> }>().restaurants.map((r) => r.id))
       .toContain("R001");
+
+    // M2: exact official dataset price-band filter is distinct from payable budget.
+    const lowBand = await s.app.inject({
+      method: "GET",
+      url: "/api/restaurants?priceBand=1",
+      headers,
+    });
+    expect(lowBand.statusCode).toBe(200);
+    const lowBandRows = lowBand.json<{ restaurants: Array<{ id: string; priceBand: number }> }>().restaurants;
+    expect(lowBandRows.length).toBeGreaterThan(0);
+    expect(lowBandRows.every((restaurant) => restaurant.priceBand === 1)).toBe(true);
+    expect(lowBandRows.map((restaurant) => restaurant.id)).toContain("R001");
+
+    const nonvegToken = await s.app.inject({
+      method: "POST",
+      url: "/api/eval/token",
+      payload: { diet: "nonveg", allergens: [], city: "Bengaluru" },
+    });
+    const highBand = await s.app.inject({
+      method: "GET",
+      url: "/api/restaurants?priceBand=3",
+      headers: { authorization: `Bearer ${nonvegToken.json<{ token: string }>().token}` },
+    });
+    expect(highBand.statusCode).toBe(200);
+    const highBandRows = highBand.json<{ restaurants: Array<{ id: string; priceBand: number }> }>().restaurants;
+    expect(highBandRows.length).toBeGreaterThan(0);
+    expect(highBandRows.every((restaurant) => restaurant.priceBand === 3)).toBe(true);
+    expect(highBandRows.map((restaurant) => restaurant.id)).toContain("R015");
+
+    const invalidBand = await s.app.inject({
+      method: "GET",
+      url: "/api/restaurants?priceBand=4",
+      headers,
+    });
+    expect(invalidBand.statusCode).toBe(400);
 
     const impossibleRating = await s.app.inject({
       method: "GET",
