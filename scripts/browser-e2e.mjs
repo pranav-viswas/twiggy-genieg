@@ -101,14 +101,19 @@ async function main() {
     assert.equal(added.status, 200, `A safe seeded dish should be addable to the user's cart. Response: ${JSON.stringify(added.body)}`);
     let authoritativeCart = await browserApi(page, token, "/api/cart");
     assert.equal(authoritativeCart.status, 200, `The user's cart should be readable after add. Response: ${JSON.stringify(authoritativeCart.body)}`);
+    const seededDish = authoritativeCart.body.items?.find(
+      (item) => item.dishId === "D0001" && item.quantity === 1,
+    );
     assert(
-      authoritativeCart.body.items?.some((item) => item.dishId === "D0001" && item.quantity === 1),
+      seededDish,
       `The API cart should contain D0001 after add. Cart: ${JSON.stringify(authoritativeCart.body)}`,
     );
+    const seededDishName = seededDish.name;
+    assert(typeof seededDishName === "string" && seededDishName.length > 0, "Seeded dish must have a display name.");
 
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByRole("heading", { name: "Cart" }).waitFor({ timeout: 10_000 });
-    const itemRow = page.locator("li").filter({ hasText: "Idli Sambar" });
+    const itemRow = page.locator("li").filter({ hasText: seededDishName });
     await itemRow.waitFor({ timeout: 10_000 });
     await itemRow.getByRole("button", { name: "+" }).click();
     await itemRow.getByText("2", { exact: true }).waitFor({ timeout: 5_000 });
@@ -123,7 +128,7 @@ async function main() {
     });
     assert.equal(added.status, 200);
     await page.reload({ waitUntil: "domcontentloaded" });
-    await page.getByText("Idli Sambar").waitFor({ timeout: 10_000 });
+    await page.getByText(seededDishName, { exact: true }).waitFor({ timeout: 10_000 });
 
     await page.getByRole("button", { name: "Preview order" }).click();
     await page.getByText("Order preview", { exact: true }).waitFor({ timeout: 10_000 });
