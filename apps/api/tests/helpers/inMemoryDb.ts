@@ -105,7 +105,7 @@ type OrderRow = {
   restaurantId: string;
   confirmationId: string;
   idempotencyKey: string;
-  status: "CONFIRMED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
+  status: "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED" | "CONFIRMED";
   subtotalPaise: number;
   deliveryFeePaise: number;
   taxPaise: number;
@@ -128,7 +128,7 @@ type OrderItemRow = {
 type OrderEventRow = {
   id: string;
   orderId: string;
-  status: "CONFIRMED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
+  status: "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED" | "CONFIRMED";
   note: string | null;
   createdAt: Date;
 };
