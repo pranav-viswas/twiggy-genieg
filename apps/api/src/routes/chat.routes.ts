@@ -54,20 +54,6 @@ export interface ChatRouteDependencies {
   configuredCorsOrigin: string;
 }
 
-function isAllowedBrowserOrigin(origin: string | undefined, configuredOrigin: string): boolean {
-  if (!origin) return false;
-  if (origin === configuredOrigin) return true;
-  try {
-    const parsed = new URL(origin);
-    return (
-      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
-    );
-  } catch {
-    return false;
-  }
-}
-
 function isExplicitAffirmative(message: string): boolean {
   return /^(?:yes|yes please|confirm|confirm order|place it|go ahead|proceed|do it|i confirm|please place(?: the order)?)\s*[.!]*$/i.test(
     message.trim(),
