@@ -218,3 +218,9 @@ The original phase entries above preserve the chronological development log. The
 - Job: `159564626451`.
 - Verified source commit: `0fa40eb07e5e6419550e8a9ea9fa469e53d91db1`.
 - Result: dataset audit, evaluator self-test, Prisma generation, database migration/seed, typecheck, unit/integration tests, production builds, Chromium E2E and lint all passed.
+
+### M5 Address Integrity Addendum — 2026-12-24
+- Removed `deliveryAddress` from the REST place-order schema, Genie `place_order` schema and MCP `place_order` input schema.
+- REST payloads are strict and reject unexpected delivery-address fields.
+- `OrderService.placeOrder` snapshots only `AuthContext.profile.address`; it does not read a request/tool argument for the destination.
+- Regression coverage verifies an override attempt returns HTTP 400 and the resulting order retains the saved profile address.
