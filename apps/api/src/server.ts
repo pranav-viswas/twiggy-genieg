@@ -88,7 +88,7 @@ export function buildServer(options: BuildServerOptions) {
   registerEvalRoutes(app, authService);
   registerCatalogRoutes(app, catalogService, bearerAuth);
   registerCartRoutes(app, cartService, bearerAuth);
-  registerOrderRoutes(app, orderService, bearerAuth);
+  registerOrderRoutes(app, orderService, bearerAuth, env.CORS_ORIGIN);
   registerChatRoutes(app, {
     catalogService,
     cartService,
