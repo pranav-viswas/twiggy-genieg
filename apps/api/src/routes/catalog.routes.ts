@@ -43,6 +43,8 @@ export function registerCatalogRoutes(
         maxSpiceLevel: q.maxSpiceLevel,
         maxBudgetRupees: q.maxBudgetRupees,
         maxEtaMinutes: q.maxEtaMinutes,
+        minRating: q.minRating,
+        vegType: q.vegType,
         userCoords: parseOptionalCoords(q.lat, q.lng),
       });
     },
