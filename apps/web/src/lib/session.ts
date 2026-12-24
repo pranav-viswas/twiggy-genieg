@@ -4,6 +4,7 @@ export interface UserProfilePrefs {
   diet: UserDiet;
   allergens: string[];
   city: SupportedCity;
+  address?: string;
   budget?: number;
 }
 
