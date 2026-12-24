@@ -41,16 +41,28 @@ export interface LlmGenerateInput {
   signal?: AbortSignal;
 }
 
+export interface LlmTokenUsage {
+  /** Billable prompt tokens; cached input tokens are a subset of this count. */
+  inputTokens: number;
+  /** Billable generated response tokens, excluding thought tokens. */
+  outputTokens: number;
+  /** Gemini reasoning/thought tokens, billed at output rates. */
+  thoughtTokens: number;
+  /** Cached prompt tokens, included in inputTokens. */
+  cachedInputTokens: number;
+}
+
 export interface LlmGenerateOutput {
   text: string | null;
   toolCalls: ToolCallRequest[];
   finishReason?: string;
+  usage?: LlmTokenUsage;
 }
 
 export type LlmStreamChunk =
   | { type: "text_delta"; delta: string }
   | { type: "tool_call"; toolCall: ToolCallRequest }
-  | { type: "done"; finishReason?: string };
+  | { type: "done"; finishReason?: string; usage?: LlmTokenUsage };
 
 export interface LlmProvider {
   readonly name: string;
@@ -88,6 +100,7 @@ export type ChatStreamEvent =
       reply: string;
       iterations: number;
       iterationsExhausted: boolean;
+      usage?: LlmTokenUsage;
     }
   | { type: "error"; code: string; message: string };
 
