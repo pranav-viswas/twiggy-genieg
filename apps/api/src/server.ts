@@ -13,6 +13,7 @@ import { registerCatalogRoutes } from "./routes/catalog.routes.js";
 import { registerChatRoutes } from "./routes/chat.routes.js";
 import { registerEvalRoutes } from "./routes/eval.routes.js";
 import { registerOrderRoutes } from "./routes/order.routes.js";
+import { isAllowedBrowserOrigin } from "./utils/cors.js";
 import {
   AuthService,
   CartService,
