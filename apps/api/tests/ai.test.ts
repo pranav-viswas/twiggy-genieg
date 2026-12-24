@@ -617,3 +617,60 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     });
   });
 
+
+it("captures actual Gemini token usage for both streaming and non-streaming generation", async () => {
+  const usageMetadata = {
+    promptTokenCount: 900,
+    candidatesTokenCount: 120,
+    thoughtsTokenCount: 30,
+    cachedContentTokenCount: 200,
+  };
+
+  const normalClient: GeminiClientLike = {
+    models: {
+      generateContent: vi.fn(async () => ({
+        text: "Done.",
+        candidates: [{ finishReason: "STOP" }],
+        usageMetadata,
+      })),
+    },
+  };
+  const normal = await new GeminiProvider({ client: normalClient }).generate({
+    systemInstruction: "sys",
+    messages: [{ role: "user", text: "hello" }],
+    tools: [],
+  });
+  expect(normal.usage).toEqual({
+    inputTokens: 900,
+    outputTokens: 120,
+    thoughtTokens: 30,
+    cachedInputTokens: 200,
+  });
+
+  const streamingClient: GeminiClientLike = {
+    models: {
+      generateContent: vi.fn(async () => ({ text: "unused" })),
+      generateContentStream: vi.fn(async () => (async function* () {
+        yield { text: "Done.", usageMetadata };
+      })()),
+    },
+  };
+  const chunks = [];
+  for await (const chunk of new GeminiProvider({ client: streamingClient }).generateStream({
+    systemInstruction: "sys",
+    messages: [{ role: "user", text: "hello" }],
+    tools: [],
+  })) {
+    chunks.push(chunk);
+  }
+  expect(chunks.at(-1)).toEqual({
+    type: "done",
+    finishReason: undefined,
+    usage: {
+      inputTokens: 900,
+      outputTokens: 120,
+      thoughtTokens: 30,
+      cachedInputTokens: 200,
+    },
+  });
+});
