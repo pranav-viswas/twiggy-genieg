@@ -134,6 +134,7 @@ export async function searchRestaurants(
     cuisine?: string;
     minSpiceLevel?: number;
     maxBudgetRupees?: number;
+    priceBand?: 1 | 2 | 3;
     maxEtaMinutes?: number;
   },
 ): Promise<SearchRestaurantsResponse> {
@@ -144,6 +145,7 @@ export async function searchRestaurants(
   if (params?.maxBudgetRupees !== undefined) {
     qs.set("maxBudgetRupees", String(params.maxBudgetRupees));
   }
+  if (params?.priceBand !== undefined) qs.set("priceBand", String(params.priceBand));
   if (params?.maxEtaMinutes !== undefined) qs.set("maxEtaMinutes", String(params.maxEtaMinutes));
 
   const query = qs.toString();
