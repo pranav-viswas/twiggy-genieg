@@ -335,6 +335,54 @@ export class OrderService {
     return matching?.id ?? null;
   }
 
+  /**
+   * Reconstructs a high-value approval token only after the explicit approval
+   * endpoint has recorded its hash. This is server-only orchestration support:
+   * the raw token is never stored or accepted from the LLM/browser chat payload.
+   */
+  async getApprovedHighValueToken(
+    auth: AuthContext,
+    confirmationId: string,
+  ): Promise<string | null> {
+    const now = this.clock();
+    const confirmation = await this.db.orderConfirmation.findFirst({
+      where: { id: confirmationId, userId: auth.userId },
+    });
+    if (
+      !confirmation ||
+      !confirmation.requiresHighValueApproval ||
+      !confirmation.highValueApprovedAt ||
+      !confirmation.highValueApprovalTokenHash ||
+      confirmation.consumedAt !== null ||
+      confirmation.invalidatedAt !== null ||
+      confirmation.expiresAt.getTime() <= now.getTime()
+    ) {
+      return null;
+    }
+
+    const cart = await this.db.cart.findUnique({ where: { userId: auth.userId } });
+    if (
+      !cart ||
+      cart.id !== confirmation.cartId ||
+      cart.version !== confirmation.cartVersion
+    ) {
+      return null;
+    }
+
+    const token = this.computeHighValueApprovalToken({
+      confirmationId: confirmation.id,
+      userId: auth.userId,
+      cartVersion: confirmation.cartVersion,
+      totalPaise: confirmation.totalPaise,
+    });
+    const expectedHash = hashToken(token);
+    if (!safeTimingEqualHex(expectedHash, confirmation.highValueApprovalTokenHash)) {
+      return null;
+    }
+
+    return token;
+  }
+
   async previewOrder(auth: AuthContext): Promise<OrderPreviewDto> {
     const now = this.clock();
     const expiresAt = new Date(now.getTime() + this.confirmationTtlMinutes * 60_000);
