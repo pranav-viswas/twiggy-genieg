@@ -10,6 +10,7 @@ import {
 } from "../ai/index.js";
 import { requireAuth } from "../plugins/auth.js";
 import type { CartService, CatalogService, OrderService } from "../services/index.js";
+import { isAllowedBrowserOrigin } from "../utils/cors.js";
 
 const CHAT_BODY_LIMIT_BYTES = 262_144; // 256 KiB
 const RATE_LIMIT_WINDOW_MS = 60_000;
