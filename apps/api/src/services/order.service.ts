@@ -262,8 +262,50 @@ export class OrderService {
   }
 
   /**
-   * Returns the latest unexpired confirmation for the current user's unchanged,
-   * non-empty cart. The web Genie uses this only after a separate affirmative turn.
+   * Marks the newest active preview as prompted only after Genie has actually
+   * generated a customer-facing confirmation request. This marker is persisted
+   * server-side and cannot be forged through client-supplied assistant history.
+   */
+  async markLatestPendingConfirmationPrompted(auth: AuthContext): Promise<string | null> {
+    const now = this.clock();
+    const cart = await this.db.cart.findUnique({
+      where: { userId: auth.userId },
+      include: { items: true },
+    });
+    if (!cart || cart.items.length === 0) return null;
+
+    const confirmations = await this.db.orderConfirmation.findMany({
+      where: {
+        userId: auth.userId,
+        consumedAt: null,
+        invalidatedAt: null,
+        expiresAt: { gt: now },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    });
+    const matching = confirmations.find(
+      (confirmation) =>
+        confirmation.cartId === cart.id && confirmation.cartVersion === cart.version,
+    );
+    if (!matching) return null;
+
+    await this.db.orderConfirmation.updateMany({
+      where: {
+        id: matching.id,
+        userId: auth.userId,
+        consumedAt: null,
+        invalidatedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { promptedAt: now },
+    });
+    return matching.id;
+  }
+
+  /**
+   * Returns a pending confirmation only if Genie has already emitted a
+   * customer-facing confirmation prompt for this still-current cart preview.
    */
   async getLatestPendingConfirmationId(auth: AuthContext): Promise<string | null> {
     const now = this.clock();
@@ -272,6 +314,7 @@ export class OrderService {
         userId: auth.userId,
         consumedAt: null,
         invalidatedAt: null,
+        promptedAt: { not: null },
         expiresAt: { gt: now },
       },
       orderBy: { createdAt: "desc" },
