@@ -101,6 +101,8 @@ export function registerOrderRoutes(
       let closed = false;
       let lastStatus: string | null = null;
       let polling = false;
+      let interval: ReturnType<typeof setInterval> | undefined;
+      let maxDuration: ReturnType<typeof setTimeout> | undefined;
       const writeStatus = (order: Awaited<ReturnType<typeof orderService.trackOrder>>) => {
         if (closed || rawRes.writableEnded || rawRes.destroyed) return;
         if (order.status === lastStatus) return;
@@ -117,8 +119,8 @@ export function registerOrderRoutes(
       const finish = () => {
         if (closed) return;
         closed = true;
-        clearInterval(interval);
-        clearTimeout(maxDuration);
+        if (interval) clearInterval(interval);
+        if (maxDuration) clearTimeout(maxDuration);
         request.raw.off("close", onClose);
         rawRes.off("close", onClose);
         if (!rawRes.writableEnded && !rawRes.destroyed) rawRes.end();
@@ -134,7 +136,7 @@ export function registerOrderRoutes(
         return;
       }
 
-      const interval = setInterval(async () => {
+      interval = setInterval(async () => {
         if (closed || polling) return;
         polling = true;
         try {
@@ -155,7 +157,7 @@ export function registerOrderRoutes(
       }, 3_000);
 
       // Stay below the Vercel Function maximum duration and let clients reconnect.
-      const maxDuration = setTimeout(finish, 270_000);
+      maxDuration = setTimeout(finish, 270_000);
       interval.unref?.();
       maxDuration.unref?.();
     },
