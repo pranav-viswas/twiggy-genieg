@@ -137,5 +137,16 @@ jobs:
 
           npx --yes --package=playwright@1.66.1 -c 'export PLAYWRIGHT_PACKAGE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")"; node scripts/browser-e2e.mjs'
 
+      - name: Upload browser E2E failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twiggy-browser-e2e-failure
+          path: |
+            /tmp/twiggy-browser-e2e-failure.png
+            /tmp/twiggy-api.log
+            /tmp/twiggy-web.log
+          if-no-files-found: ignore
+
       - name: Lint
         run: pnpm lint
