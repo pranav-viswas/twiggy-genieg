@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ApiEnv } from "@twiggy/shared";
 import { buildServer } from "../src/server.js";
 import { hashToken } from "../src/services/index.js";
+import { verifyPassword } from "../src/services/auth.service.js";
 import { createInMemoryDb } from "./helpers/inMemoryDb.js";
 
 const TEST_ENV: ApiEnv = {
@@ -615,6 +616,9 @@ describe("Phase 2B Fastify REST API (inject)", () => {
       expect(storedUser.email).toBe("twiggy.user@example.com");
       expect(storedUser.passwordHash).toBeTruthy();
       expect(storedUser.passwordHash).not.toBe("correct-horse-battery-staple");
+      expect(storedUser.passwordHash).toMatch(/^scrypt\\$16384\\$8\\$1\\$/);
+      expect(await verifyPassword("correct-horse-battery-staple", storedUser.passwordHash!)).toBe(true);
+      expect(await verifyPassword("wrong-password", storedUser.passwordHash!)).toBe(false);
 
       const duplicate = await s.app.inject({
         method: "POST",
