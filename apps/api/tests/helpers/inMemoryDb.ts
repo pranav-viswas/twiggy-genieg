@@ -98,6 +98,7 @@ type OrderConfirmationRow = {
   expiresAt: Date;
   invalidatedAt: Date | null;
   consumedAt: Date | null;
+  promptedAt: Date | null;
   createdAt: Date;
 };
 
@@ -476,6 +477,7 @@ export function createInMemoryDb(seed?: {
           highValueApprovalTokenHash: null,
           invalidatedAt: null,
           consumedAt: null,
+          promptedAt: null,
           createdAt: now,
         };
         confirmations.set(row.id, row);
@@ -486,6 +488,7 @@ export function createInMemoryDb(seed?: {
           userId?: string;
           consumedAt?: null;
           invalidatedAt?: null;
+          promptedAt?: { not: null };
           expiresAt?: { gt: Date };
         };
         orderBy?: { createdAt: "asc" | "desc" };
@@ -495,6 +498,7 @@ export function createInMemoryDb(seed?: {
           if (args.where.userId && row.userId !== args.where.userId) return false;
           if (args.where.consumedAt === null && row.consumedAt !== null) return false;
           if (args.where.invalidatedAt === null && row.invalidatedAt !== null) return false;
+          if (args.where.promptedAt?.not === null && row.promptedAt === null) return false;
           if (args.where.expiresAt?.gt && row.expiresAt.getTime() <= args.where.expiresAt.gt.getTime()) {
             return false;
           }
@@ -518,6 +522,7 @@ export function createInMemoryDb(seed?: {
           cartId?: string;
           consumedAt?: null;
           invalidatedAt?: null;
+          promptedAt?: { not: null };
           expiresAt?: { gt: Date };
         };
         data: Partial<OrderConfirmationRow>;
@@ -529,6 +534,7 @@ export function createInMemoryDb(seed?: {
           if (args.where.cartId && c.cartId !== args.where.cartId) continue;
           if (args.where.consumedAt === null && c.consumedAt !== null) continue;
           if (args.where.invalidatedAt === null && c.invalidatedAt !== null) continue;
+          if (args.where.promptedAt?.not === null && c.promptedAt === null) continue;
           if (args.where.expiresAt?.gt && c.expiresAt.getTime() <= args.where.expiresAt.gt.getTime()) {
             continue;
           }
