@@ -6,6 +6,7 @@ type UserRow = {
   email: string | null;
   name: string | null;
   isEval: boolean;
+  passwordHash: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -15,6 +16,7 @@ type UserProfileRow = {
   diet: "veg" | "jain" | "eggetarian" | "nonveg";
   allergens: string[];
   city: string;
+  address: string | null;
   budgetPaise: number | null;
   lat: number | null;
   lng: number | null;
@@ -246,6 +248,7 @@ export function createInMemoryDb(seed?: {
           email: (args.data.email as string | undefined) ?? null,
           name: (args.data.name as string | undefined) ?? null,
           isEval: Boolean(args.data.isEval),
+          passwordHash: (args.data.passwordHash as string | undefined) ?? null,
           createdAt: now,
           updatedAt: now,
         };
@@ -259,6 +262,7 @@ export function createInMemoryDb(seed?: {
             diet: profileCreate.diet as UserProfileRow["diet"],
             allergens: [...((profileCreate.allergens as string[]) ?? [])],
             city: profileCreate.city as string,
+            address: (profileCreate.address as string | null | undefined) ?? null,
             budgetPaise: (profileCreate.budgetPaise as number | null) ?? null,
             lat: (profileCreate.lat as number | null) ?? null,
             lng: (profileCreate.lng as number | null) ?? null,
