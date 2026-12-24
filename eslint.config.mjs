@@ -24,6 +24,8 @@ export default tseslint.config(
         fetch: "readonly",
         TextDecoder: "readonly",
         URL: "readonly",
+        window: "readonly",
+        sessionStorage: "readonly",
         Buffer: "readonly",
         setTimeout: "readonly",
         clearTimeout: "readonly",
