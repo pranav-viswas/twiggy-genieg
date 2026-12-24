@@ -462,13 +462,6 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           .describe(
             "Server-issued HMAC approval token required for orders > ₹2,000. Obtained exclusively from explicit user approval.",
           ),
-        deliveryAddress: z
-          .string()
-          .trim()
-          .min(1)
-          .max(300)
-          .optional()
-          .describe("Optional delivery address."),
       },
       outputSchema: placeOrderOutputSchema,
     },
@@ -478,7 +471,6 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           confirmationId: args.confirmationId,
           idempotencyKey: args.idempotencyKey,
           highValueApprovalToken: args.highValueApprovalToken,
-          deliveryAddress: args.deliveryAddress,
         });
         return okResult(result);
       } catch (err) {
