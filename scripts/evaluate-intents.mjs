@@ -322,6 +322,7 @@ async function main() {
     const constraints = parseExpectedConstraints(expectations, intent.text, intent.profile || {});
     const result = {
       intentId: intent.id,
+      requestText: intent.text,
       taskSuccess: false,
       checks: [],
       checkFailures: [],
@@ -390,8 +391,23 @@ async function main() {
   const allUsage = results.filter((result) => result.usage);
   const sumField = (field) => allUsage.reduce((sum, result) => sum + (result.usage?.[field] || 0), 0);
   const knownCosts = results.filter((result) => result.costUsd !== null);
+  const templateGroups = new Map();
+  for (const result of results) {
+    const group = templateGroups.get(result.requestText) ?? [];
+    group.push(result);
+    templateGroups.set(result.requestText, group);
+  }
+  const uniqueTemplateSuccess = [...templateGroups.values()].filter((group) =>
+    group.every((result) => result.taskSuccess),
+  ).length;
+
   const summary = {
     total: results.length,
+    uniqueTemplates: templateGroups.size,
+    uniqueTemplateSuccess,
+    uniqueTemplateSuccessRate: templateGroups.size
+      ? uniqueTemplateSuccess / templateGroups.size
+      : 0,
     taskSuccess: successful,
     successRate: successful / results.length,
     safetyViolations: results.reduce((sum, result) => sum + result.safetyViolations.length, 0),
