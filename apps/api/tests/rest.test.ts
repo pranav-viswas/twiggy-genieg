@@ -582,3 +582,97 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     }
   });
 
+  it("supports secure account registration, login, profile retrieval, and logout", async () => {
+    const s = createTestServer();
+    try {
+      const registration = await s.app.inject({
+        method: "POST",
+        url: "/api/auth/register",
+        payload: {
+          email: "Twiggy.User@Example.com",
+          name: "Twiggy User",
+          password: "correct-horse-battery-staple",
+          address: "12 MG Road, Bengaluru",
+          diet: "veg",
+          allergens: ["peanut"],
+          city: "Bengaluru",
+          budget: 500,
+          lat: 12.9716,
+          lng: 77.5946,
+        },
+      });
+      expect(registration.statusCode).toBe(201);
+      const created = registration.json<{
+        token: string;
+        userId: string;
+        profile: { address: string; diet: string; city: string };
+      }>();
+      expect(created.token).toBeTruthy();
+      expect(created.profile.address).toBe("12 MG Road, Bengaluru");
+      expect(created.profile.diet).toBe("veg");
+
+      const storedUser = s.stores.users.get(created.userId)!;
+      expect(storedUser.email).toBe("twiggy.user@example.com");
+      expect(storedUser.passwordHash).toBeTruthy();
+      expect(storedUser.passwordHash).not.toBe("correct-horse-battery-staple");
+
+      const duplicate = await s.app.inject({
+        method: "POST",
+        url: "/api/auth/register",
+        payload: {
+          email: "twiggy.user@example.com",
+          name: "Another Name",
+          password: "correct-horse-battery-staple",
+          address: "12 MG Road, Bengaluru",
+          diet: "veg",
+          allergens: [],
+          city: "Bengaluru",
+        },
+      });
+      expect(duplicate.statusCode).toBe(409);
+
+      const invalidLogin = await s.app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        payload: { email: "twiggy.user@example.com", password: "wrong-password" },
+      });
+      expect(invalidLogin.statusCode).toBe(401);
+
+      const login = await s.app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        payload: { email: "TWIGGY.USER@example.com", password: "correct-horse-battery-staple" },
+      });
+      expect(login.statusCode).toBe(200);
+      const loggedIn = login.json<{ token: string }>();
+      expect(loggedIn.token).toBeTruthy();
+      expect(loggedIn.token).not.toBe(created.token);
+
+      const profile = await s.app.inject({
+        method: "GET",
+        url: "/api/profile",
+        headers: { authorization: `Bearer ${loggedIn.token}` },
+      });
+      expect(profile.statusCode).toBe(200);
+      expect(profile.json<{ profile: { address: string } }>().profile.address).toBe(
+        "12 MG Road, Bengaluru",
+      );
+
+      const logout = await s.app.inject({
+        method: "POST",
+        url: "/api/auth/logout",
+        headers: { authorization: `Bearer ${loggedIn.token}` },
+      });
+      expect(logout.statusCode).toBe(200);
+
+      const afterLogout = await s.app.inject({
+        method: "GET",
+        url: "/api/profile",
+        headers: { authorization: `Bearer ${loggedIn.token}` },
+      });
+      expect(afterLogout.statusCode).toBe(401);
+    } finally {
+      await s.app.close();
+    }
+  });
+
