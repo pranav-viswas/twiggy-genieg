@@ -53,8 +53,8 @@ Authorization: Bearer <token>
 | `view_cart` | `CartService.viewCart` | Return current user's cart, integer-paise pricing (flat ₹30 delivery, 0 GST), ETA, version, and warnings. |
 | `preview_order` | `OrderService.previewOrder` | Revalidate cart and issue an expiring `confirmationId` bound to `(userId, cartVersion, totalPaise)`. |
 | `place_order` | `OrderService.placeOrder` | Transactional order placement requiring valid `confirmationId` and `idempotencyKey`. Fails closed on orders > ₹2,000 without verifiable `highValueApprovalToken`. |
-| `track_order` | `OrderService.trackOrder` | Track status, simulated lifecycle events, and ETA for an order owned by the authenticated user. |
-| `cancel_order` | `OrderService.cancelOrder` | Cancel an order owned by the authenticated user while `CONFIRMED` or `PREPARING`. |
+| `track_order` | `OrderService.trackOrder` | Track status, simulated lifecycle events (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`), and ETA for an order owned by the authenticated user. |
+| `cancel_order` | `OrderService.cancelOrder` | Cancel an order owned by the authenticated user while `PLACED`, `ACCEPTED`, or `PREPARING`. |
 
 ---
 
