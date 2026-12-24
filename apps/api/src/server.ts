@@ -80,7 +80,7 @@ export function buildServer(options: BuildServerOptions) {
   app.get("/health", async () => ({
     status: "ok",
     service: "twiggy-api",
-    phase: "4B",
+    phase: "5A",
     timestamp: new Date().toISOString(),
   }));
 
@@ -116,7 +116,11 @@ if (isMain) {
   import("@twiggy/db")
     .then(({ prisma }) => {
       const { app, env } = buildServer({ db: prisma });
-      return app.listen({ port: env.API_PORT, host: env.API_HOST }).then((address) => {
+      const port = Number.parseInt(process.env.PORT ?? String(env.API_PORT), 10);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error("Invalid PORT provided by the hosting runtime.");
+      }
+      return app.listen({ port, host: env.API_HOST }).then((address) => {
         app.log.info(`Twiggy API listening at ${address}`);
       });
     })
