@@ -576,6 +576,9 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
 
     await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
     const preview = await env.orderService.previewOrder(auth);
+    // A preview alone must never authorize a bare "yes".
+    expect(await env.orderService.getLatestPendingConfirmationId(auth)).toBeNull();
+    expect(await env.orderService.markLatestPendingConfirmationPrompted(auth)).toBe(preview.confirmationId);
     expect(await env.orderService.getLatestPendingConfirmationId(auth)).toBe(preview.confirmationId);
 
     const registry = buildToolRegistry();
