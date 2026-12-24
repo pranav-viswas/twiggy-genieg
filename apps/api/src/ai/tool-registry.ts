@@ -76,6 +76,8 @@ const searchRestaurantsSchema = z
       .max(240)
       .optional()
       .describe("Maximum estimated delivery time in minutes."),
+    minRating: z.number().finite().min(0).max(5).optional().describe("Minimum restaurant rating from 0 to 5."),
+    vegType: z.enum(["veg", "egg", "nonveg"]).optional().describe("Only show dishes with this dataset veg_type."),
     lat: z.number().finite().min(-90).max(90).optional().describe("Optional user latitude."),
     lng: z.number().finite().min(-180).max(180).optional().describe("Optional user longitude."),
   })
@@ -218,6 +220,8 @@ export function buildToolRegistry(): ReadonlyMap<string, RegisteredTool> {
           maxSpiceLevel: args.maxSpiceLevel,
           maxBudgetRupees: args.maxBudgetRupees,
           maxEtaMinutes: args.maxEtaMinutes,
+          minRating: args.minRating,
+          vegType: args.vegType,
           userCoords,
         });
         return { ...result, securityNote: UNTRUSTED_DATA_SECURITY_NOTE };
