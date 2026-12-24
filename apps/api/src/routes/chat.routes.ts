@@ -51,6 +51,21 @@ export interface ChatRouteDependencies {
   llmProvider?: LlmProvider;
   maxIterations?: number;
   rateLimitMaxRequests?: number;
+  configuredCorsOrigin: string;
+}
+
+function isAllowedBrowserOrigin(origin: string | undefined, configuredOrigin: string): boolean {
+  if (!origin) return false;
+  if (origin === configuredOrigin) return true;
+  try {
+    const parsed = new URL(origin);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    );
+  } catch {
+    return false;
+  }
 }
 
 function isExplicitAffirmative(message: string): boolean {
@@ -145,8 +160,13 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
         "X-Accel-Buffering": "no",
-        "Access-Control-Allow-Origin": request.headers.origin ?? "*",
-        "Access-Control-Allow-Credentials": "true",
+        ...(isAllowedBrowserOrigin(request.headers.origin, deps.configuredCorsOrigin)
+          ? {
+              "Access-Control-Allow-Origin": request.headers.origin!,
+              "Access-Control-Allow-Credentials": "true",
+              Vary: "Origin",
+            }
+          : {}),
       });
       if (typeof rawRes.flushHeaders === "function") {
         rawRes.flushHeaders();
