@@ -121,8 +121,6 @@ export function registerOrderRoutes(
       let closed = false;
       let lastStatus: string | null = null;
       let polling = false;
-      let interval: ReturnType<typeof setInterval> | undefined;
-      let maxDuration: ReturnType<typeof setTimeout> | undefined;
       const writeStatus = (order: Awaited<ReturnType<typeof orderService.trackOrder>>) => {
         if (closed || rawRes.writableEnded || rawRes.destroyed) return;
         if (order.status === lastStatus) return;
@@ -139,24 +137,15 @@ export function registerOrderRoutes(
       const finish = () => {
         if (closed) return;
         closed = true;
-        if (interval) clearInterval(interval);
-        if (maxDuration) clearTimeout(maxDuration);
+        clearInterval(interval);
+        clearTimeout(maxDuration);
         request.raw.off("aborted", onClose);
         rawRes.off("close", onClose);
         if (!rawRes.writableEnded && !rawRes.destroyed) rawRes.end();
       };
       const onClose = () => finish();
 
-      request.raw.once("aborted", onClose);
-      rawRes.once("close", onClose);
-      writeStatus(first);
-
-      if (first.status === "DELIVERED" || first.status === "CANCELLED") {
-        finish();
-        return;
-      }
-
-      interval = setInterval(async () => {
+      const interval = setInterval(async () => {
         if (closed || polling) return;
         polling = true;
         try {
@@ -177,9 +166,14 @@ export function registerOrderRoutes(
       }, 3_000);
 
       // Stay below the Vercel Function maximum duration and let clients reconnect.
-      maxDuration = setTimeout(finish, 270_000);
+      const maxDuration = setTimeout(finish, 270_000);
       interval.unref?.();
       maxDuration.unref?.();
+
+      request.raw.once("aborted", onClose);
+      rawRes.once("close", onClose);
+      writeStatus(first);
+      if (first.status === "DELIVERED" || first.status === "CANCELLED") finish();
     },
   });
 
