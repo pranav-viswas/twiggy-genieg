@@ -49,7 +49,7 @@ Authorization: Bearer <token>
 | :--- | :--- | :--- |
 | `search_restaurants` | `CatalogService.searchRestaurants` | Filter open restaurants & safe dishes by city, cuisine, query, spice (`0–5`), budget (incl. flat ₹30 fee), and ETA. Never silently substitutes exact restaurant names (e.g. `"Spice House 7"`). |
 | `get_menu` | `CatalogService.getMenu` | Fetch menu items with safety flags, `allergenInfoStatus` (`UNKNOWN` for fish dishes missing `"fish"`), spice (`0–5`), ETA, and budget flags. |
-| `add_to_cart` | `CartService.addToCart` | Validate open status, availability, diet/allergens, and single-restaurant cart; bump `cart.version` and invalidate active confirmations. |
+| `add_to_cart` | `CartService.addToCart` | Validate open status, availability, diet/allergens, and single-restaurant cart; bump `cart.version` and invalidate active confirmations. Supports `setQuantity: true` for exact totals and `remove: true` for deletion. |
 | `view_cart` | `CartService.viewCart` | Return current user's cart, integer-paise pricing (flat ₹30 delivery, 0 GST), ETA, version, and warnings. |
 | `preview_order` | `OrderService.previewOrder` | Revalidate cart and issue an expiring `confirmationId` bound to `(userId, cartVersion, totalPaise)`. |
 | `place_order` | `OrderService.placeOrder` | Transactional order placement requiring valid `confirmationId` and `idempotencyKey`. Fails closed on orders > ₹2,000 without verifiable `highValueApprovalToken`. |
