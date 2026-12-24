@@ -125,12 +125,13 @@ export function CartPanel({
     setPlacing(true);
     setError(null);
     try {
-      const order = await orderApi.placeOrder(
+      const result = await orderApi.placeOrder(
         token,
         preview.confirmationId,
         key,
         preview.requiresHighValueApproval ? approvalToken ?? undefined : undefined,
       );
+      const order = result.order;
       setSuccess(`Order placed: ${order.id} (${order.status})`);
       onOrderPlaced?.(order);
       setPreview(null);
