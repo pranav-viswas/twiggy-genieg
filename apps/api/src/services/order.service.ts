@@ -209,6 +209,59 @@ export class OrderService {
    * invalidates prior confirmations, and creates a new expiring OrderConfirmation.
    */
   /**
+   * Builds first-party preference memory from a user's recent non-cancelled orders.
+   * Only dish and restaurant history is exposed; delivery addresses and payment data are excluded.
+   */
+  async getPreferenceMemory(auth: AuthContext): Promise<{
+    previousOrders: number;
+    frequentDishes: Array<{ name: string; orders: number; quantity: number }>;
+    recentOrders: Array<{
+      restaurant: string;
+      items: Array<{ name: string; quantity: number }>;
+      status: string;
+      createdAt: string;
+    }>;
+  }> {
+    const orders = await this.db.order.findMany({
+      where: { userId: auth.userId, status: { not: "CANCELLED" } },
+      include: { items: true, restaurant: true },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+
+    const dishCounts = new Map<string, { orders: number; quantity: number }>();
+    for (const order of orders) {
+      const seenInOrder = new Set<string>();
+      for (const item of order.items) {
+        const existing = dishCounts.get(item.dishNameSnapshot) ?? { orders: 0, quantity: 0 };
+        existing.quantity += item.quantity;
+        if (!seenInOrder.has(item.dishNameSnapshot)) {
+          existing.orders += 1;
+          seenInOrder.add(item.dishNameSnapshot);
+        }
+        dishCounts.set(item.dishNameSnapshot, existing);
+      }
+    }
+
+    const frequentDishes = [...dishCounts.entries()]
+      .map(([name, counts]) => ({ name, ...counts }))
+      .sort((a, b) => b.orders - a.orders || b.quantity - a.quantity || a.name.localeCompare(b.name))
+      .slice(0, 5);
+
+    const recentOrders = orders.slice(0, 5).map((order) => ({
+      restaurant: order.restaurant?.name ?? "Unknown restaurant",
+      items: order.items.map((item) => ({
+        name: item.dishNameSnapshot,
+        quantity: item.quantity,
+      })),
+      status: order.status,
+      createdAt: order.createdAt.toISOString(),
+    }));
+
+    return { previousOrders: orders.length, frequentDishes, recentOrders };
+  }
+
+  /**
    * Returns the latest unexpired confirmation for the current user's unchanged,
    * non-empty cart. The web Genie uses this only after a separate affirmative turn.
    */
