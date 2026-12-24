@@ -86,14 +86,19 @@ export async function approveHighValue(
   return { approvalToken: res.approvalToken ?? res.token ?? "" };
 }
 
+export interface PlaceOrderResult {
+  order: OrderDto;
+  replayed: boolean;
+}
+
 export async function placeOrder(
   token: string,
   confirmationId: string,
   idempotencyKey: string,
   highValueApprovalToken?: string,
   deliveryAddress?: string,
-): Promise<OrderDto> {
-  return request<OrderDto>("/api/orders", token, {
+): Promise<PlaceOrderResult> {
+  return request<PlaceOrderResult>("/api/orders", token, {
     method: "POST",
     body: JSON.stringify({ confirmationId, idempotencyKey, highValueApprovalToken, deliveryAddress }),
   });
