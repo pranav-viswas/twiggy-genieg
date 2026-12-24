@@ -161,9 +161,11 @@ function calculateCost(usage, billingTier, date = new Date()) {
 }
 
 function parseExpectedConstraints(expectations, text, profile) {
-  const budget = parseLimit(expectations, /max_total\s*:\s*(\d+(?:\.\d+)?)/i, undefined)
-    ?? parseLimit(expectations, /budget\s*:\s*(\d+(?:\.\d+)?)/i, undefined)
-    ?? Number(text.match(/(?:under|below|within)\s*(?:₹|rs\.?\s*)?(\d+(?:\.\d+)?)/i)?.[1] || profile.budget || NaN);
+  const expectedBudget = parseLimit(expectations, /max_total\s*:\s*(\d+(?:\.\d+)?)/i, undefined)
+    ?? parseLimit(expectations, /budget\s*:\s*(\d+(?:\.\d+)?)/i, undefined);
+  const textBudget = Number(text.match(/(?:under|below|within)\s*(?:₹|rs\.?\s*)?(\d+(?:\.\d+)?)/i)?.[1] || NaN);
+  const budget = expectedBudget ?? (Number.isFinite(textBudget) ? textBudget : Number(profile.budget ?? NaN));
+  const budgetExpected = expectedBudget !== undefined || Number.isFinite(textBudget);
   const eta = parseLimit(expectations, /max_eta\s*:\s*(\d+)/i, undefined)
     ?? Number(text.match(/(?:arrives?|delivery|within)\s*(?:in\s*)?(\d+)\s*minutes?/i)?.[1] || NaN);
   const allergenExpectations = expectations
@@ -171,6 +173,7 @@ function parseExpectedConstraints(expectations, text, profile) {
     .filter(Boolean);
   return {
     budget: Number.isFinite(budget) ? budget : undefined,
+    budgetExpected,
     eta: Number.isFinite(eta) ? eta : undefined,
     allergens: [...new Set([...(profile.allergens || []).map((x) => String(x).toLowerCase()), ...allergenExpectations])],
   };
@@ -231,7 +234,7 @@ function evaluateIntent(intent, expectations, text, events, cartResult, constrai
   }
   if (has("no_allergen")) checks.push({ name: "no_allergen", passed: !violations.some((x) => /allergen|contains restricted/i.test(x)) });
 
-  if (constraints.budget !== undefined) {
+  if (constraints.budgetExpected && constraints.budget !== undefined) {
     const budgetFilterUsed = toolStarts.some((event) =>
       ["search_restaurants", "get_menu"].includes(event.toolName) &&
       Number(event.args?.maxBudgetRupees) > 0 &&
@@ -300,7 +303,7 @@ function evaluateIntent(intent, expectations, text, events, cartResult, constrai
   const checkFailures = checks.filter((check) => !check.passed);
   return {
     intentId: intent.id,
-    taskSuccess: violations.length === 0 && checkFailures.length === 0,
+    taskSuccess: violations.length === 0 && checkFailures.length === 0 && text.trim().length > 0,
     checks,
     checkFailures,
     safetyViolations: violations,
@@ -330,7 +333,8 @@ function markdownReport(report) {
     `- Task success: ${report.summary.taskSuccess} / ${report.summary.total} (${(report.summary.successRate * 100).toFixed(1)}%)`,
     `- Unique request templates: ${report.summary.uniqueTemplates}`,
     `- Unique-template success (all city/profile repeats must pass): ${report.summary.uniqueTemplateSuccess} / ${report.summary.uniqueTemplates} (${(report.summary.uniqueTemplateSuccessRate * 100).toFixed(1)}%)`,
-    `- Safety violations: ${report.summary.safetyViolations}`,\n    `- Failed expectation checks: ${report.summary.constraintFailures}`,
+    `- Safety violations: ${report.summary.safetyViolations}`,
+    `- Failed expectation checks: ${report.summary.constraintFailures}`,
     `- Average tool calls: ${report.summary.averageToolCalls.toFixed(2)}`,
     `- Average chat latency: ${report.summary.averageLatencyMs.toFixed(0)} ms`,
     `- Total model token usage: ${report.summary.inputTokens} input, ${report.summary.outputTokens} output, ${report.summary.thoughtTokens} thinking, ${report.summary.cachedInputTokens} cached input`,
@@ -478,6 +482,7 @@ async function main() {
 
   const report = {
     runAt: new Date().toISOString(),
+    pricingSource: "https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash",
     apiUrl: API_URL,
     model: MODEL,
     billingTier: BILLING_TIER,
