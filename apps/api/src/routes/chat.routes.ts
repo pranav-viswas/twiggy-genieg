@@ -134,6 +134,15 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
       const confirmedOrderConfirmationId = isExplicitAffirmative(lastUserMessage)
         ? await deps.orderService.getLatestPendingConfirmationId(auth)
         : undefined;
+      // High-value approval is derived only from the server-side hash written by the
+      // explicit CartPanel approval action. A client/model token or boolean is never read.
+      const approvedHighValueToken = confirmedOrderConfirmationId
+        ? await deps.orderService.getApprovedHighValueToken(auth, confirmedOrderConfirmationId)
+        : null;
+      const approvedConfirmationTokens =
+        confirmedOrderConfirmationId && approvedHighValueToken
+          ? { [confirmedOrderConfirmationId]: approvedHighValueToken }
+          : undefined;
       const history: ConversationMessage[] = incoming.slice(0, -1).map((m) => ({
         role: m.role,
         text: m.content,
@@ -187,6 +196,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
             userMessage: lastUserMessage,
             history,
             confirmedOrderConfirmationId: confirmedOrderConfirmationId ?? undefined,
+            approvedConfirmationTokens,
           },
           { signal: abortController.signal },
         )) {
