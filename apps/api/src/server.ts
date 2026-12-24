@@ -94,6 +94,7 @@ export function buildServer(options: BuildServerOptions) {
     cartService,
     orderService,
     bearerAuth,
+    configuredCorsOrigin: env.CORS_ORIGIN,
     llmProvider: options.llmProvider,
     maxIterations: options.chatMaxIterations,
   });
