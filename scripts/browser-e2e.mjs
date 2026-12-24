@@ -53,7 +53,11 @@ async function browserApi(page, token, pathname, options = {}) {
 
 async function main() {
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
-  const context = await browser.newContext({ viewport: { width: 1365, height: 900 } });
+  const context = await browser.newContext({
+    viewport: { width: 1365, height: 900 },
+    permissions: ["geolocation"],
+    geolocation: { latitude: 12.9716, longitude: 77.5946 },
+  });
   const page = await context.newPage();
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -65,6 +69,9 @@ async function main() {
     await page.getByLabel("Email").fill(EMAIL);
     await page.getByLabel("Password").fill(PASSWORD);
     await page.getByLabel("Delivery address").fill("Flat 4, 12 MG Road, Bengaluru");
+    // Location is not requested on page load; it is captured only after this explicit click.
+    await page.getByRole("button", { name: "Use my current location" }).click();
+    await page.getByText(/Location saved for ETA calculation/).waitFor({ timeout: 5_000 });
     await page.getByLabel("City").selectOption("Bengaluru");
     await page.getByLabel("Dietary preference").selectOption("veg");
     await page.getByLabel("Default budget (₹)").fill("");
@@ -78,6 +85,8 @@ async function main() {
     assert.equal(profile.status, 200, "New account profile endpoint should succeed.");
     assert.equal(profile.body.profile.address, "Flat 4, 12 MG Road, Bengaluru");
     assert.equal(profile.body.profile.diet, "veg");
+    assert.equal(profile.body.profile.lat, 12.9716, "Opt-in geolocation should be saved to the profile.");
+    assert.equal(profile.body.profile.lng, 77.5946, "Opt-in geolocation should be saved to the profile.");
 
     // M1: login produces a new usable session and restores the profile.
     await page.getByRole("button", { name: "Log out" }).click();
@@ -164,7 +173,7 @@ async function main() {
     await page.getByRole("heading", { name: "Cart" }).waitFor();
 
     assert.deepEqual(pageErrors, [], "Browser must not emit uncaught JavaScript errors.");
-    console.log("Browser E2E passed: signup, profile, login, cart add/edit/remove, preview, placement, live tracking, cancellation and evaluator onboarding.");
+    console.log("Browser E2E passed: signup, opt-in geolocation, profile, login, cart add/edit/remove, preview, placement, live tracking, cancellation and evaluator onboarding.");
   } catch (error) {
     await page.screenshot({ path: "/tmp/twiggy-browser-e2e-failure.png", fullPage: true }).catch(() => undefined);
     throw error;
