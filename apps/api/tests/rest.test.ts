@@ -1056,6 +1056,47 @@ describe("Phase 2B Fastify REST API (inject)", () => {
         "12 MG Road, Bengaluru",
       );
 
+      // The REST API must reject caller-supplied delivery-address overrides.
+      const addressCart = await s.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers: { authorization: `Bearer ${loggedIn.token}` },
+        payload: { dishId: "D0001", quantity: 1 },
+      });
+      expect(addressCart.statusCode).toBe(200);
+      const addressPreview = await s.app.inject({
+        method: "POST",
+        url: "/api/orders/preview",
+        headers: { authorization: `Bearer ${loggedIn.token}` },
+      });
+      const addressConfirmationId = addressPreview.json<{ confirmationId: string }>().confirmationId;
+
+      const hijackAttempt = await s.app.inject({
+        method: "POST",
+        url: "/api/orders",
+        headers: { authorization: `Bearer ${loggedIn.token}` },
+        payload: {
+          confirmationId: addressConfirmationId,
+          idempotencyKey: "account-address-hijack",
+          deliveryAddress: "221B Baker Street, London",
+        },
+      });
+      expect(hijackAttempt.statusCode).toBe(400);
+
+      const placedAtSavedAddress = await s.app.inject({
+        method: "POST",
+        url: "/api/orders",
+        headers: { authorization: `Bearer ${loggedIn.token}` },
+        payload: {
+          confirmationId: addressConfirmationId,
+          idempotencyKey: "account-saved-address",
+        },
+      });
+      expect(placedAtSavedAddress.statusCode).toBe(201);
+      expect(
+        placedAtSavedAddress.json<{ order: { deliveryAddress: string | null } }>().order.deliveryAddress,
+      ).toBe("12 MG Road, Bengaluru");
+
       const logout = await s.app.inject({
         method: "POST",
         url: "/api/auth/logout",
