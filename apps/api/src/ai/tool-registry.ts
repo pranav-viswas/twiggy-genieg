@@ -111,6 +111,8 @@ const addToCartSchema = z
       .boolean()
       .optional()
       .describe("If true, clears items from a previous restaurant before adding."),
+    setQuantity: z.boolean().optional().describe("Set the total quantity to quantity rather than adding quantity to the existing amount. Use for requests like 'make it two'."),
+    remove: z.boolean().optional().describe("Remove this dish from the cart. Use for requests like 'remove the dosa'."),
   })
   .strict();
 
@@ -254,6 +256,8 @@ export function buildToolRegistry(): ReadonlyMap<string, RegisteredTool> {
           dishId: args.dishId,
           quantity: args.quantity,
           replaceCart: args.replaceCart,
+          setQuantity: args.setQuantity,
+          remove: args.remove,
         });
       },
     ),
