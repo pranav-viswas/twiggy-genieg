@@ -60,8 +60,8 @@ const UNTRUSTED_TOOL_FRAME =
 function isOrderConfirmationPrompt(text: string): boolean {
   const normalized = text.trim();
   if (!normalized) return false;
-  const asksAboutOrder = /\\b(order|cart|total|₹)\\b/i.test(normalized);
-  const requestsConfirmation = /\\b(confirm|confirmation|reply yes|say yes|shall i|would you like me to|should i|place it|place the order)\\b/i.test(normalized);
+  const asksAboutOrder = /\b(order|cart|total|₹)\b/i.test(normalized);
+  const requestsConfirmation = /\b(confirm|confirmation|reply yes|say yes|shall i|would you like me to|should i|place it|place the order)\b/i.test(normalized);
   return asksAboutOrder && requestsConfirmation;
 }
 
