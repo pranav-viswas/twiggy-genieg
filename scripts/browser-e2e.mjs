@@ -99,6 +99,14 @@ async function main() {
     await page.getByRole("heading", { name: "Cart" }).waitFor();
     token = await sessionToken(page);
     profile = await browserApi(page, token, "/api/profile");
+
+    // M2: the visible discovery filter must constrain real results to the chosen dataset price band.
+    const priceBandSelect = page.getByLabel("Restaurant price band");
+    await priceBandSelect.selectOption("2");
+    const bandTwoRestaurant = page.locator(".restaurant-card").filter({ hasText: "Chaat Hub 1" });
+    await bandTwoRestaurant.waitFor({ timeout: 10_000 });
+    assert.match(await bandTwoRestaurant.innerText(), /Price band 2/);
+    await priceBandSelect.selectOption("all");
     assert.equal(profile.status, 200, "Login should restore a valid profile session.");
 
     // M2/M4: add, edit and remove a real seeded dish using the authenticated cart API
