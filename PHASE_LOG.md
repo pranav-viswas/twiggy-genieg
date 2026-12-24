@@ -224,3 +224,11 @@ The original phase entries above preserve the chronological development log. The
 - REST payloads are strict and reject unexpected delivery-address fields.
 - `OrderService.placeOrder` snapshots only `AuthContext.profile.address`; it does not read a request/tool argument for the destination.
 - Regression coverage verifies an override attempt returns HTTP 400 and the resulting order retains the saved profile address.
+
+
+### Phase 7 Vercel Runtime Entrypoint Diagnosis — 2026-12-24
+- A public smoke request to the current API Preview alias returns HTTP 500 before `/health` reaches Fastify.
+- Vercel runtime logs identify the cause: its Node.js runtime loads `apps/api/src/server.js` as the function entrypoint and rejects the module because the deployed commit has no default request handler.
+- Added a default Node.js `IncomingMessage`/`ServerResponse` handler to `apps/api/src/server.ts`. It lazily builds and caches one Fastify instance per warm function and forwards requests through the underlying Node server; local `pnpm start`/development startup remains available.
+- Added `apps/api/tests/vercel-entry.test.ts` to assert the function export exists.
+- The existing Preview deployment is still on commit `0fa40eb…`; the handler fix is in source but not yet deployed. Vercel previously reported a daily deployment quota error. The public smoke remains visible but non-blocking until a fresh deployment can be created.
