@@ -53,6 +53,12 @@ export interface ChatRouteDependencies {
   rateLimitMaxRequests?: number;
 }
 
+function isExplicitAffirmative(message: string): boolean {
+  return /^(?:yes|yes please|confirm|confirm order|place it|go ahead|proceed|do it|i confirm|please place(?: the order)?)\\s*[.!]*$/i.test(
+    message.trim(),
+  );
+}
+
 function formatSseEvent(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
@@ -118,10 +124,14 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         cartService: deps.cartService,
         orderService: deps.orderService,
         maxIterations: deps.maxIterations ?? 6,
+        requireExplicitUserConfirmation: true,
       });
 
       const incoming = request.body.messages;
       const lastUserMessage = incoming[incoming.length - 1]!.content;
+      const confirmedOrderConfirmationId = isExplicitAffirmative(lastUserMessage)
+        ? await deps.orderService.getLatestPendingConfirmationId(auth)
+        : undefined;
       const history: ConversationMessage[] = incoming.slice(0, -1).map((m) => ({
         role: m.role,
         text: m.content,
@@ -166,7 +176,11 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
       try {
         for await (const event of orchestrator.runTurnStream(
           auth,
-          { userMessage: lastUserMessage, history },
+          {
+            userMessage: lastUserMessage,
+            history,
+            confirmedOrderConfirmationId: confirmedOrderConfirmationId ?? undefined,
+          },
           { signal: abortController.signal },
         )) {
           if (!safeWrite(event.type, event)) {
