@@ -47,6 +47,10 @@ function isInitializeRequest(body: unknown): boolean {
   return (body as { method?: unknown }).method === "initialize";
 }
 
+function isStatelessDeployment(): boolean {
+  return process.env.MCP_STATELESS?.trim().toLowerCase() === "true" || process.env.VERCEL === "1";
+}
+
 /**
  * Registers remote MCP Streamable HTTP endpoints (`POST`, `GET`, `DELETE /mcp`) on Fastify.
  *
@@ -99,6 +103,40 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDependenci
     },
     async (request, reply) => {
       const auth = requireAuth(request);
+
+      if (isStatelessDeployment()) {
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+        });
+        const server = createTwiggyMcpServer({
+          catalogService: deps.catalogService,
+          cartService: deps.cartService,
+          orderService: deps.orderService,
+          getAuth: () => auth,
+        });
+
+        await server.connect(transport);
+        reply.hijack();
+        try {
+          await transport.handleRequest(request.raw, reply.raw, request.body);
+        } catch {
+          if (!reply.raw.headersSent) {
+            reply.raw.writeHead(500, { "content-type": "application/json" });
+            reply.raw.end(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                error: { code: -32603, message: "Internal MCP transport error." },
+                id: null,
+              }),
+            );
+          }
+        } finally {
+          await transport.close().catch(() => undefined);
+          await server.close().catch(() => undefined);
+        }
+        return;
+      }
+
       const sessionId = readSessionIdHeader(request.headers["mcp-session-id"]);
 
       if (sessionId) {
@@ -211,6 +249,14 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDependenci
     reply: Parameters<preHandlerHookHandler>[1],
   ) => {
     const auth = requireAuth(request);
+    if (isStatelessDeployment()) {
+      reply.code(405).header("Allow", "POST").send({
+        jsonrpc: "2.0",
+        error: { code: -32000, message: "Stateless MCP supports POST tool requests only." },
+        id: null,
+      });
+      return;
+    }
     const sessionId = readSessionIdHeader(request.headers["mcp-session-id"]);
     if (!sessionId) {
       reply.code(400).send({
