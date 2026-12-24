@@ -331,9 +331,19 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
       });
       expect(addRes.isError).toBeFalsy();
 
+      const setQuantityRes = await client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: "D0001", quantity: 2, setQuantity: true },
+      });
+      expect(setQuantityRes.isError).toBeFalsy();
+
       const viewRes = await client.callTool({ name: "view_cart", arguments: {} });
-      const cart = parseToolPayload<{ pricing: { totalPaise: number } }>(viewRes);
-      expect(cart.pricing.totalPaise).toBe(23_000);
+      const cart = parseToolPayload<{
+        items: Array<{ dishId: string; quantity: number }>;
+        pricing: { totalPaise: number };
+      }>(viewRes);
+      expect(cart.items.find((item) => item.dishId === "D0001")?.quantity).toBe(2);
+      expect(cart.pricing.totalPaise).toBe(43_000);
       expect(viewRes.structuredContent).toMatchObject({
         cartId: expect.any(String),
         userId: expect.any(String),
