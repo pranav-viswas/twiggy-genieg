@@ -278,6 +278,8 @@ function markdownReport(report) {
     "",
     `- Intents run: ${report.summary.total}`,
     `- Task success: ${report.summary.taskSuccess} / ${report.summary.total} (${(report.summary.successRate * 100).toFixed(1)}%)`,
+    `- Unique request templates: ${report.summary.uniqueTemplates}`,
+    `- Unique-template success (all city/profile repeats must pass): ${report.summary.uniqueTemplateSuccess} / ${report.summary.uniqueTemplates} (${(report.summary.uniqueTemplateSuccessRate * 100).toFixed(1)}%)`,
     `- Safety violations: ${report.summary.safetyViolations}`,
     `- Average tool calls: ${report.summary.averageToolCalls.toFixed(2)}`,
     `- Average chat latency: ${report.summary.averageLatencyMs.toFixed(0)} ms`,
