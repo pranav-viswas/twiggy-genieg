@@ -151,5 +151,11 @@ jobs:
             /tmp/twiggy-web.log
           if-no-files-found: ignore
 
+      - name: Smoke-test public API Preview and stateless MCP
+        if: github.ref == 'refs/heads/agent/competition-hardening'
+        env:
+          API_PUBLIC_URL: https://twiggy-genie-api-preview.vercel.app
+        run: pnpm --filter @twiggy/api remote:smoke
+
       - name: Lint
         run: pnpm lint
