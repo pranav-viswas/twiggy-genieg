@@ -121,13 +121,13 @@ export function registerOrderRoutes(
         closed = true;
         if (interval) clearInterval(interval);
         if (maxDuration) clearTimeout(maxDuration);
-        request.raw.off("close", onClose);
+        request.raw.off("aborted", onClose);
         rawRes.off("close", onClose);
         if (!rawRes.writableEnded && !rawRes.destroyed) rawRes.end();
       };
       const onClose = () => finish();
 
-      request.raw.once("close", onClose);
+      request.raw.once("aborted", onClose);
       rawRes.once("close", onClose);
       writeStatus(first);
 
