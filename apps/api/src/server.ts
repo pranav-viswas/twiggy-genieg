@@ -162,7 +162,11 @@ export default async function handler(
   }
 }
 
-const isMain = process.argv[1]?.endsWith("server.js") || process.argv[1]?.endsWith("server.ts");
+// Vercel owns the HTTP listener; never call listen() inside its function runtime.
+const isVercelRuntime = process.env.VERCEL === "1";
+const isMain =
+  !isVercelRuntime &&
+  (process.argv[1]?.endsWith("server.js") || process.argv[1]?.endsWith("server.ts"));
 if (isMain) {
   import("@twiggy/db")
     .then(({ prisma }) => {
