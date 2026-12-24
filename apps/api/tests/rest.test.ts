@@ -895,6 +895,88 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     }
   });
 
+
+  it("streams authenticated live order status updates to the tracking client", async () => {
+    const s = createTestServer();
+    let baseUrl: string | undefined;
+    const controller = new AbortController();
+    try {
+      const tokenRes = await s.app.inject({
+        method: "POST",
+        url: "/api/eval/token",
+        payload: { diet: "veg", allergens: [], city: "Bengaluru" },
+      });
+      const token = tokenRes.json<{ token: string }>().token;
+      const headers = { authorization: `Bearer ${token}` };
+
+      await s.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers,
+        payload: { dishId: "D0001", quantity: 1 },
+      });
+      const preview = await s.app.inject({
+        method: "POST",
+        url: "/api/orders/preview",
+        headers,
+      });
+      const confirmationId = preview.json<{ confirmationId: string }>().confirmationId;
+      const placed = await s.app.inject({
+        method: "POST",
+        url: "/api/orders",
+        headers,
+        payload: { confirmationId, idempotencyKey: "sse-live-tracking" },
+      });
+      const orderId = placed.json<{ order: { id: string } }>().order.id;
+
+      // Another authenticated user must not learn whether this order exists.
+      const other = await s.app.inject({
+        method: "POST",
+        url: "/api/eval/token",
+        payload: { diet: "veg", allergens: [], city: "Bengaluru" },
+      });
+      const otherToken = other.json<{ token: string }>().token;
+      const otherRes = await s.app.inject({
+        method: "GET",
+        url: `/api/orders/${orderId}/stream`,
+        headers: { authorization: `Bearer ${otherToken}` },
+      });
+      expect(otherRes.statusCode).toBe(404);
+
+      baseUrl = await s.app.listen({ port: 0, host: "127.0.0.1" });
+      const response = await fetch(`${baseUrl}/api/orders/${orderId}/stream`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("text/event-stream");
+      expect(response.body).toBeTruthy();
+
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      const first = await reader.read();
+      expect(decoder.decode(first.value)).toContain('"status":"PLACED"');
+
+      // The simulator advances from wall-clock time; the SSE poll pushes the changed state.
+      s.advanceMinutes(1);
+      let secondText = "";
+      const deadline = Date.now() + 5_000;
+      while (!secondText.includes('"status":"ACCEPTED"') && Date.now() < deadline) {
+        const next = await reader.read();
+        if (next.done) break;
+        secondText += decoder.decode(next.value);
+      }
+      expect(secondText).toContain('"status":"ACCEPTED"');
+
+      controller.abort();
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    } finally {
+      controller.abort();
+      await s.app.close();
+    }
+  }, 15_000);
+
   it("supports secure account registration, login, profile retrieval, and logout", async () => {
     const s = createTestServer();
     try {
