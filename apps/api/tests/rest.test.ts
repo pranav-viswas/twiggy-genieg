@@ -325,6 +325,35 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     expect(search.statusCode).toBe(200);
     expect(search.json<{ restaurants: Array<{ id: string }> }>().restaurants[0]?.id).toBe("R001");
 
+    // M2: restaurant rating and dish-type filters are applied together with profile safety.
+    const highRated = await s.app.inject({
+      method: "GET",
+      url: "/api/restaurants?minRating=4.5",
+      headers,
+    });
+    expect(highRated.statusCode).toBe(200);
+    expect(
+      highRated.json<{ restaurants: Array<{ id: string; rating: number }> }>().restaurants
+        .every((restaurant) => restaurant.rating >= 4.5),
+    ).toBe(true);
+
+    const vegOnly = await s.app.inject({
+      method: "GET",
+      url: "/api/restaurants?vegType=veg",
+      headers,
+    });
+    expect(vegOnly.statusCode).toBe(200);
+    expect(vegOnly.json<{ restaurants: Array<{ id: string }> }>().restaurants.map((r) => r.id))
+      .toContain("R001");
+
+    const impossibleRating = await s.app.inject({
+      method: "GET",
+      url: "/api/restaurants?minRating=4.9",
+      headers,
+    });
+    expect(impossibleRating.statusCode).toBe(200);
+    expect(impossibleRating.json<{ restaurants: unknown[] }>().restaurants).toHaveLength(0);
+
     // Partial coordinates rejected
     const badCoords = await s.app.inject({
       method: "GET",
