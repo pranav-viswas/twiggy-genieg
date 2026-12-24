@@ -20,6 +20,10 @@ export interface AddToCartInput {
   quantity: number;
   /** If true, clears items from a previous restaurant before adding this dish. */
   replaceCart?: boolean;
+  /** When true, sets the cart line quantity to exactly quantity instead of incrementing it. */
+  setQuantity?: boolean;
+  /** When true, removes this dish from the cart. quantity is ignored. */
+  remove?: boolean;
 }
 
 export interface CartItemDto {
@@ -265,6 +269,13 @@ export class CartService {
    * single-restaurant, versioning, and confirmation-invalidation checks.
    */
   async addToCart(auth: AuthContext, input: AddToCartInput): Promise<CartViewDto> {
+    if (input.remove) {
+      if (input.setQuantity || input.replaceCart) {
+        throw new DomainError("VALIDATION_ERROR", "remove cannot be combined with setQuantity or replaceCart.", 400);
+      }
+      return this.removeFromCart(auth, input.dishId);
+    }
+
     if (!Number.isInteger(input.quantity) || input.quantity <= 0 || input.quantity > 50) {
       throw new DomainError("VALIDATION_ERROR", "quantity must be an integer between 1 and 50.", 400);
     }
@@ -347,7 +358,7 @@ export class CartService {
       if (existingItem) {
         await tx.cartItem.update({
           where: { id: existingItem.id },
-          data: { quantity: existingItem.quantity + input.quantity },
+          data: { quantity: input.setQuantity ? input.quantity : existingItem.quantity + input.quantity },
         });
       } else {
         await tx.cartItem.create({
