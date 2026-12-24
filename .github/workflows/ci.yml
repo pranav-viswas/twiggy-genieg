@@ -13,7 +13,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
@@ -33,6 +33,11 @@ jobs:
       APPROVAL_SECRET: ci-only-secret-at-least-32-bytes-long
       NODE_ENV: test
       DATASET_DIR: data/extracted/twiggy_genie_v1
+      API_PORT: 4000
+      API_HOST: 0.0.0.0
+      API_PUBLIC_URL: http://localhost:4000
+      CORS_ORIGIN: http://localhost:3000
+      NEXT_PUBLIC_API_URL: http://localhost:4000
 
     steps:
       - name: Checkout
@@ -91,6 +96,46 @@ jobs:
 
       - name: Build all workspaces
         run: pnpm build
+
+      - name: Install Playwright Chromium
+        run: npx --yes --package=playwright@1.66.1 playwright install --with-deps chromium
+
+      - name: Browser E2E against built web app and isolated PostgreSQL API
+        env:
+          NODE_ENV: production
+          API_PORT: 4000
+          API_HOST: 0.0.0.0
+          API_PUBLIC_URL: http://localhost:4000
+          CORS_ORIGIN: http://localhost:3000
+          NEXT_PUBLIC_API_URL: http://localhost:4000
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/twiggy_ci?schema=public
+          APPROVAL_SECRET: ci-only-secret-at-least-32-bytes-long
+          EVAL_TOKEN_TTL_HOURS: 24
+          ORDER_CONFIRMATION_TTL_MINUTES: 10
+          MCP_STATELESS: "false"
+        run: |
+          set -euo pipefail
+          pnpm --filter @twiggy/api start > /tmp/twiggy-api.log 2>&1 &
+          API_PID=$!
+          pnpm --filter @twiggy/web start > /tmp/twiggy-web.log 2>&1 &
+          WEB_PID=$!
+          cleanup() {
+            kill "$API_PID" "$WEB_PID" 2>/dev/null || true
+            wait "$API_PID" "$WEB_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://localhost:4000/health >/dev/null 2>&1 &&
+               curl --silent --fail http://localhost:3000 >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail http://localhost:4000/health
+          curl --fail http://localhost:3000 >/dev/null
+
+          npx --yes --package=playwright@1.66.1 -c 'export PLAYWRIGHT_PACKAGE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")"; node scripts/browser-e2e.mjs'
 
       - name: Lint
         run: pnpm lint
