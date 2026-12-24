@@ -33,6 +33,7 @@ The REST API, MCP tools and Genie agent share the same catalogue, cart and order
 - Dish selection and cart mutations enforce diet, Jain suitability, allergen metadata, availability and restaurant-open rules.
 - Missing or unknown allergen metadata fails safely. Fish-named dishes with missing fish tags remain unknown; they are not treated as safe.
 - Prices are integer paise. The flat delivery fee is ₹30 and GST is 0 under the current competition rules. Budget checks include delivery.
+- Sign-up asks before accessing browser location; opted-in coordinates improve ETA only and are stored separately from the typed delivery address. Without coordinates (including city-only evaluation users), ETA uses a documented deterministic city-center simulation point.
 - Order previews create short-lived confirmation IDs bound to the user, cart version and final total. Cart changes invalidate prior confirmations.
 - The web agent requires a separate affirmative user message before `place_order`. Orders above ₹2,000 also require a server-issued HMAC approval token bound to the confirmation, cart version and amount.
 - Order placement is transactional and idempotent. The simulator advances `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`.
