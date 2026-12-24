@@ -14,8 +14,22 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: twiggy_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d twiggy_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
-      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/twiggy_ci
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/twiggy_ci?schema=public
       APPROVAL_SECRET: ci-only-secret-at-least-32-bytes-long
       NODE_ENV: test
       DATASET_DIR: data/extracted/twiggy_genie_v1
@@ -60,6 +74,11 @@ jobs:
 
       - name: Generate Prisma client
         run: pnpm db:generate
+
+      - name: Apply migrations and seed isolated CI database
+        run: |
+          pnpm db:migrate:deploy
+          pnpm db:seed
 
       - name: Typecheck
         run: pnpm typecheck
