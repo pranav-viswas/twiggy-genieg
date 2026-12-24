@@ -232,3 +232,9 @@ The original phase entries above preserve the chronological development log. The
 - Added a default Node.js `IncomingMessage`/`ServerResponse` handler to `apps/api/src/server.ts`. It lazily builds and caches one Fastify instance per warm function and forwards requests through the underlying Node server; local `pnpm start`/development startup remains available.
 - Added `apps/api/tests/vercel-entry.test.ts` to assert the function export exists.
 - The existing Preview deployment is still on commit `0fa40eb…`; the handler fix is in source but not yet deployed. Vercel previously reported a daily deployment quota error. The public smoke remains visible but non-blocking until a fresh deployment can be created.
+
+### Latest Full Local CI Run — 2026-12-24
+- Workflow run: `51627892842` (run 238), job `159579646032`.
+- Branch head: `e3cd7a0c2a913130aae1ab94d6dfa1260f3fe8dc`.
+- Passed: official dataset checksum/audit; evaluator recommendation-safety self-test; Prisma generation; isolated PostgreSQL migration/seed; TypeScript check; API/domain/MCP/chat tests; production builds; Playwright Chromium browser E2E (account/profile/location consent, cart edits, preview, placement, live tracking/cancel, evaluator onboarding); lint.
+- The public API smoke returned HTTP 500 from the old deployed Preview alias, before route handling. Runtime logs showed the old deployment's missing default Node handler. The source now exports a default Vercel handler and CI tests its presence, but a new Vercel deployment is still required to verify it publicly.
