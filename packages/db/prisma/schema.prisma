@@ -186,6 +186,8 @@ model OrderConfirmation {
   expiresAt                  DateTime
   invalidatedAt              DateTime?
   consumedAt                 DateTime?
+  /** Set only after Genie actually emits a confirmation request for this preview. */
+  promptedAt                  DateTime?
   createdAt                  DateTime  @default(now())
   order                      Order?
 
