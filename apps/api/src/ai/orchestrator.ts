@@ -262,6 +262,12 @@ export class AgentOrchestrator {
           tools: toolDeclarations,
           timeoutMs: this.requestTimeoutMs,
         });
+        if (modelOutput.usage) {
+          totalUsage.inputTokens += modelOutput.usage.inputTokens;
+          totalUsage.outputTokens += modelOutput.usage.outputTokens;
+          totalUsage.thoughtTokens += modelOutput.usage.thoughtTokens;
+          totalUsage.cachedInputTokens += modelOutput.usage.cachedInputTokens;
+        }
       } catch (err) {
         if (isLlmProviderError(err)) throw err;
         throw new DomainError("CONFLICT", "AI provider failed to generate a response.", 502);
