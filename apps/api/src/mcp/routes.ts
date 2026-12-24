@@ -152,7 +152,7 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDependenci
         return;
       }
 
-      let sessionEntry: McpSessionEntry | undefined;
+      const sessionEntry: McpSessionEntry = { sessionId: "", userId: auth.userId, currentAuth: auth } as McpSessionEntry;
 
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => crypto.randomUUID(),
@@ -171,14 +171,11 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDependenci
         getAuth: () => sessionEntry?.currentAuth ?? auth,
       });
 
-      sessionEntry = {
-        sessionId: "",
-        userId: auth.userId,
-        currentAuth: auth,
+      Object.assign(sessionEntry, {
         server,
         transport,
         lastActivityAt: Date.now(),
-      };
+      });
 
       transport.onclose = () => {
         if (sessionEntry && sessionEntry.sessionId) {
