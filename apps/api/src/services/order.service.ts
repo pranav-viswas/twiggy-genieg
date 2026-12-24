@@ -208,6 +208,38 @@ export class OrderService {
    * Revalidates the entire cart server-side, computes authoritative pricing & ETA,
    * invalidates prior confirmations, and creates a new expiring OrderConfirmation.
    */
+  /**
+   * Returns the latest unexpired confirmation for the current user's unchanged,
+   * non-empty cart. The web Genie uses this only after a separate affirmative turn.
+   */
+  async getLatestPendingConfirmationId(auth: AuthContext): Promise<string | null> {
+    const now = this.clock();
+    const confirmations = await this.db.orderConfirmation.findMany({
+      where: {
+        userId: auth.userId,
+        consumedAt: null,
+        invalidatedAt: null,
+        expiresAt: { gt: now },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    });
+
+    if (confirmations.length === 0) return null;
+
+    const cart = await this.db.cart.findUnique({
+      where: { userId: auth.userId },
+      include: { items: true },
+    });
+    if (!cart || cart.items.length === 0) return null;
+
+    const matching = confirmations.find(
+      (confirmation) =>
+        confirmation.cartId === cart.id && confirmation.cartVersion === cart.version,
+    );
+    return matching?.id ?? null;
+  }
+
   async previewOrder(auth: AuthContext): Promise<OrderPreviewDto> {
     const now = this.clock();
     const expiresAt = new Date(now.getTime() + this.confirmationTtlMinutes * 60_000);
