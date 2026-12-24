@@ -303,7 +303,7 @@ export function buildToolRegistry(): ReadonlyMap<string, RegisteredTool> {
     ),
     makeTool(
       "cancel_order",
-      "Cancel an order owned by the authenticated user while it is still in a cancellable state (CONFIRMED or PREPARING).",
+      "Cancel an order owned by the authenticated user while it is still in a cancellable state (PLACED, ACCEPTED, or PREPARING).",
       cancelOrderSchema,
       async (auth, raw, deps) => {
         const args = raw as z.infer<typeof cancelOrderSchema>;
