@@ -571,6 +571,66 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     });
     expect(tampered.statusCode).toBe(409);
   });
+  it("streams the authenticated initial order status over SSE", async () => {
+    const s = createTestServer();
+    try {
+      const baseUrl = await s.app.listen({ port: 0, host: "127.0.0.1" });
+      const tokenResponse = await fetch(`${baseUrl}/api/eval/token`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ diet: "veg", allergens: [], city: "Bengaluru" }),
+      });
+      expect(tokenResponse.status).toBe(201);
+      const { token } = (await tokenResponse.json()) as { token: string };
+      const headers = {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      };
+
+      const add = await fetch(`${baseUrl}/api/cart/items`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ dishId: "D0001", quantity: 1 }),
+      });
+      expect(add.status).toBe(200);
+
+      const previewResponse = await fetch(`${baseUrl}/api/orders/preview`, {
+        method: "POST",
+        headers,
+      });
+      expect(previewResponse.status).toBe(201);
+      const preview = (await previewResponse.json()) as { confirmationId: string };
+
+      const place = await fetch(`${baseUrl}/api/orders`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          confirmationId: preview.confirmationId,
+          idempotencyKey: "sse-route-test",
+        }),
+      });
+      expect(place.status).toBe(201);
+      const placed = (await place.json()) as { order: { id: string } };
+
+      const controller = new AbortController();
+      const stream = await fetch(`${baseUrl}/api/orders/${placed.order.id}/stream`, {
+        headers: { authorization: `Bearer ${token}`, accept: "text/event-stream" },
+        signal: controller.signal,
+      });
+      expect(stream.status).toBe(200);
+      expect(stream.headers.get("content-type")).toContain("text/event-stream");
+      const reader = stream.body!.getReader();
+      const first = await reader.read();
+      const payload = new TextDecoder().decode(first.value);
+      expect(payload).toContain("event: order_status");
+      expect(payload).toContain('"status":"PLACED"');
+      await reader.cancel().catch(() => undefined);
+      controller.abort();
+    } finally {
+      await s.app.close();
+    }
+  });
+
 });
   it("simulates the required PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED lifecycle", async () => {
     const s = createTestServer();
