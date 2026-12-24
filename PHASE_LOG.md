@@ -178,3 +178,43 @@ Stopped before Phase 2 until Phase 1 acceptance criteria are verified.
 
 ### Verification Status
 - Agent terminal remains blocked by missing `powershell` in `%PATH%`; user runs `pnpm install`, `pnpm typecheck`, `pnpm --filter @twiggy/web test`, and `pnpm build` locally.
+
+
+---
+
+## Competition Hardening Addendum — 2026-12-24
+
+The original phase entries above preserve the chronological development log. The following is the current verified state and supersedes older "pending" or "not started" status notes in those historical entries.
+
+### Phase 1–4 verification
+- CI now downloads the official archive, checks its SHA-256, audits the dataset and seeds a clean PostgreSQL 16 service.
+- The API, database and web workspace typechecks/builds from a clean checkout.
+- REST, domain, AI, chat and official MCP SDK tests pass.
+- Account creation/login/profile/logout, cart editing, order preview/placement, order status streaming/cancellation and evaluator onboarding passed Chromium E2E against the production builds and isolated PostgreSQL.
+- The required order states are `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`.
+- MCP server tests exercise both local stateful sessions and serverless stateless requests.
+
+### Phase 5 security and browser hardening
+- All eight supplied prompt-injection records are covered as untrusted tool data.
+- Recommendation-level safety checks scan dish names in the assistant reply against the official dataset; cart-level checks remain authoritative.
+- CORS allows only the exact configured production origin, localhost development origins and this project's generated Vercel preview hosts.
+- The clean CI workflow passes unit/integration tests, Chromium E2E and lint.
+
+### Phase 6 evaluation
+- The live evaluation runner is implemented at `scripts/evaluate-intents.mjs`.
+- Run `pnpm eval:test` for deterministic evaluator safety self-tests.
+- Run `pnpm eval:intents --count 25` or `pnpm eval:intents --all` only against a running Gemini-enabled API.
+- No live intent success scores or cost totals have been claimed yet. They must come from the real run and be committed in `docs/EVAL_RESULTS.md` and `docs/eval-results.json`.
+
+### Phase 7 deployment and submission
+- The Vercel web/API projects and separate Production/Preview environment variables are configured.
+- An isolated Neon preview branch `twiggy-genie-hardening` (`br-bold-shape-biq2gj5g`) contains the account/profile and order-lifecycle migrations. The Production Neon branch remains unchanged.
+- Vercel returned a free-tier deployment API quota error (more than 100 deployments in the daily window; 24-hour retry). Existing READY deployments point to older commits and are not considered the final deployment.
+- No `GEMINI_API_KEY` exists in the API project's Vercel environment inventory. A newly rotated key must be added as a Sensitive variable for Production and Preview directly in Vercel settings. Do not paste the key into GitHub or this chat.
+- PR #1 remains draft on `agent/competition-hardening`; `main` has not been changed.
+
+### Latest full CI evidence
+- Workflow run: `51623412440` (run 177).
+- Job: `159564626451`.
+- Verified source commit: `0fa40eb07e5e6419550e8a9ea9fa469e53d91db1`.
+- Result: dataset audit, evaluator self-test, Prisma generation, database migration/seed, typecheck, unit/integration tests, production builds, Chromium E2E and lint all passed.
