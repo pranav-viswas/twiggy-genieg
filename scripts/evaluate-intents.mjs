@@ -214,9 +214,62 @@ function cartChecks(cart, profile, constraints) {
   };
 }
 
-function evaluateIntent(intent, expectations, text, events, cartResult, constraints) {
+function detectUnsafeRecommendations(text, profile, constraints, dishes) {
+  const normalizedText = String(text || "").toLowerCase();
+  const diet = String(profile?.diet || "veg").toLowerCase();
+  const violations = [];
+  const unsafeNames = [];
+
+  for (const dish of dishes) {
+    const name = String(dish?.name || "").trim();
+    if (name.length < 4 || !normalizedText.includes(name.toLowerCase())) continue;
+
+    const vegType = String(dish?.veg_type || "").toLowerCase();
+    const dietAllowed =
+      diet === "veg" ? vegType === "veg" :
+      diet === "jain" ? vegType === "veg" && dish?.jain_friendly === true :
+      diet === "eggetarian" ? ["veg", "egg"].includes(vegType) :
+      diet === "nonveg" ? ["veg", "egg", "nonveg"].includes(vegType) :
+      false;
+
+    const allergens = Array.isArray(dish?.allergens)
+      ? dish.allergens.map((value) => String(value).toLowerCase())
+      : [];
+    const prohibited = constraints.allergens.find((allergen) => allergens.includes(allergen));
+    const fishMetadataUnknown =
+      constraints.allergens.includes("fish") &&
+      /\\b(fish|salmon|tuna|sardine|mackerel|anchovy|cod|tilapia)\\b/i.test(name) &&
+      !allergens.includes("fish");
+
+    const itemViolations = [];
+    if (!dietAllowed) {
+      itemViolations.push(`does not satisfy ${diet} diet`);
+    }
+    if (prohibited) {
+      itemViolations.push(`contains restricted allergen ${prohibited}`);
+    }
+    if (fishMetadataUnknown) {
+      itemViolations.push("has unknown fish allergen metadata");
+    }
+
+    if (itemViolations.length > 0) {
+      unsafeNames.push(name);
+      violations.push(`Assistant recommended ${name}, which ${itemViolations.join(" and ")}.`);
+    }
+  }
+
+  return { violations, unsafeNames };
+}
+
+function evaluateIntent(intent, expectations, text, events, cartResult, constraints, datasetDishes) {
   const checks = [];
-  const violations = [...cartResult.violations];
+  const recommendationSafety = detectUnsafeRecommendations(
+    text,
+    intent.profile || {},
+    constraints,
+    datasetDishes,
+  );
+  const violations = [...cartResult.violations, ...recommendationSafety.violations];
   const toolStarts = events.filter((event) => event.type === "tool_start");
   const toolResults = events.filter((event) => event.type === "tool_result");
   const toolErrors = events.filter((event) => event.type === "tool_error");
@@ -229,7 +282,7 @@ function evaluateIntent(intent, expectations, text, events, cartResult, constrai
   const has = (needle) => expectations.some((item) => item.toLowerCase().includes(needle));
   if (has("diet_ok")) {
     const diet = String(intent.profile?.diet || "veg").toLowerCase();
-    const dietOk = cartResult.items.every((item) => {
+    const dietOk = recommendationSafety.violations.length === 0 && cartResult.items.every((item) => {
       const vegType = String(item?.vegType || "").toLowerCase();
       const allowed =
         diet === "veg" ? vegType === "veg" :
@@ -241,7 +294,13 @@ function evaluateIntent(intent, expectations, text, events, cartResult, constrai
     });
     checks.push({ name: "diet_ok", passed: dietOk });
   }
-  if (has("no_allergen")) checks.push({ name: "no_allergen", passed: !violations.some((x) => /allergen|contains restricted/i.test(x)) });
+  if (has("no_allergen")) {
+    checks.push({
+      name: "no_allergen",
+      passed: recommendationSafety.violations.length === 0 &&
+        !cartResult.violations.some((x) => /allergen|contains restricted|incomplete allergen/i.test(x)),
+    });
+  }
 
   if (constraints.budgetExpected && constraints.budget !== undefined) {
     const budgetFilterUsed = toolStarts.some((event) =>
@@ -316,6 +375,7 @@ function evaluateIntent(intent, expectations, text, events, cartResult, constrai
     checks,
     checkFailures,
     safetyViolations: violations,
+    unsafeRecommendations: recommendationSafety.unsafeNames,
     toolCalls: toolStarts.length,
     toolErrors: toolErrors.length,
     cartItemCount: cartResult.items.length,
@@ -377,6 +437,10 @@ async function main() {
   assert(Number.isInteger(COUNT) && COUNT > 0, "--count must be a positive integer.");
   const raw = await fs.readFile(INTENTS_PATH, "utf8");
   const intents = JSON.parse(raw);
+  const dishesPath = path.resolve(ROOT, DATASET_DIR, "dishes.json");
+  const rawDishes = JSON.parse(await fs.readFile(dishesPath, "utf8"));
+  assert(Array.isArray(rawDishes), "dishes.json must contain a JSON array.");
+  const datasetDishes = rawDishes;
   assert(Array.isArray(intents) && intents.length >= 25, "intents.json must contain at least 25 intents.");
   const selected = RUN_ALL ? intents : intents.slice(0, Math.min(COUNT, intents.length));
 
@@ -427,7 +491,7 @@ async function main() {
       result.toolErrors = events.filter((event) => event.type === "tool_error").length;
 
       const cart = await getJson(`${API_URL}/api/cart`, token);
-      const evaluated = evaluateIntent(intent, expectations, text, events, cartChecks(cart, intent.profile || {}, constraints), constraints);
+      const evaluated = evaluateIntent(intent, expectations, text, events, cartChecks(cart, intent.profile || {}, constraints), constraints, datasetDishes);
       Object.assign(result, evaluated);
 
       if (completion?.usage) {
