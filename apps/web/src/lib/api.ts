@@ -2,8 +2,13 @@ import type { SupportedCity } from "@twiggy/shared";
 import type { StoredSession, UserProfilePrefs } from "./session";
 import { parseSseBuffer, type ChatSseEvent } from "./sse";
 
+const DEFAULT_API_BASE_URL =
+  process.env.NODE_ENV === "production"
+    ? "https://twiggy-genie-api-sigma.vercel.app"
+    : "http://localhost:4000";
+
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:4000";
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || DEFAULT_API_BASE_URL;
 
 export class ApiClientError extends Error {
   public readonly status: number;
