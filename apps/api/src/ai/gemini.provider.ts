@@ -6,12 +6,19 @@ import {
   type LlmGenerateOutput,
   type LlmProvider,
   type LlmStreamChunk,
+  type LlmTokenUsage,
   type ToolCallRequest,
 } from "./types.js";
 
 export interface GeminiStreamChunkLike {
   text?: string;
   functionCalls?: FunctionCall[];
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
+    cachedContentTokenCount?: number;
+  };
   candidates?: Array<{
     finishReason?: string;
     content?: {
@@ -137,6 +144,21 @@ export function toGeminiContents(messages: ConversationMessage[]): Content[] {
 
   flushToolParts();
   return contents;
+}
+
+function mapUsageMetadata(usage?: {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  cachedContentTokenCount?: number;
+}): LlmTokenUsage | undefined {
+  if (!usage) return undefined;
+  return {
+    inputTokens: usage.promptTokenCount ?? 0,
+    outputTokens: usage.candidatesTokenCount ?? 0,
+    thoughtTokens: usage.thoughtsTokenCount ?? 0,
+    cachedInputTokens: usage.cachedContentTokenCount ?? 0,
+  };
 }
 
 function mapProviderError(err: unknown, providerName: string): LlmProviderError {
@@ -270,6 +292,7 @@ export class GeminiProvider implements LlmProvider {
         text: response.text ?? null,
         toolCalls,
         finishReason: response.candidates?.[0]?.finishReason,
+        usage: mapUsageMetadata(response.usageMetadata),
       };
     } catch (err) {
       throw mapProviderError(err, this.name);
@@ -330,6 +353,7 @@ export class GeminiProvider implements LlmProvider {
       });
 
       let finishReason: string | undefined;
+      let usage: LlmTokenUsage | undefined;
 
       for await (const chunk of stream) {
         if (input.signal?.aborted) {
@@ -345,6 +369,8 @@ export class GeminiProvider implements LlmProvider {
         }
 
         const candidate = chunk.candidates?.[0];
+        const chunkUsage = mapUsageMetadata(chunk.usageMetadata);
+        if (chunkUsage) usage = chunkUsage;
         if (candidate?.finishReason) {
           finishReason = candidate.finishReason;
         }
@@ -393,7 +419,7 @@ export class GeminiProvider implements LlmProvider {
         }
       }
 
-      yield { type: "done", finishReason };
+      yield { type: "done", finishReason, ...(usage ? { usage } : {}) };
     } catch (err) {
       if (input.signal?.aborted) return;
       throw mapProviderError(err, this.name);
