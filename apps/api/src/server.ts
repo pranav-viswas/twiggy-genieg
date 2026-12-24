@@ -1,4 +1,5 @@
-import Fastify from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import cors from "@fastify/cors";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import { apiEnvSchema, type ApiEnv } from "@twiggy/shared";
@@ -111,6 +112,54 @@ export function buildServer(options: BuildServerOptions) {
     env,
     services: { authService, catalogService, cartService, orderService },
   };
+}
+
+/**
+ * Vercel Node.js serverless entry point.
+ *
+ * Vercel invokes the default export with Node's IncomingMessage/ServerResponse.
+ * Keep one Fastify instance per warm function instance so its routes, hooks and
+ * MCP stateless transport can serve multiple requests without calling listen().
+ */
+let vercelAppPromise: Promise<FastifyInstance> | undefined;
+
+async function getVercelApp(): Promise<FastifyInstance> {
+  if (!vercelAppPromise) {
+    vercelAppPromise = (async () => {
+      const { prisma } = await import("@twiggy/db");
+      const { app } = buildServer({ db: prisma });
+      await app.ready();
+      return app;
+    })().catch((error) => {
+      // Allow a later invocation to retry initialization after a transient failure.
+      vercelAppPromise = undefined;
+      throw error;
+    });
+  }
+  return vercelAppPromise;
+}
+
+export default async function handler(
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  try {
+    const app = await getVercelApp();
+    app.server.emit("request", request, response);
+  } catch {
+    if (!response.headersSent) {
+      response.statusCode = 500;
+      response.setHeader("content-type", "application/json; charset=utf-8");
+      response.end(JSON.stringify({
+        error: {
+          code: "API_STARTUP_FAILED",
+          message: "The API could not initialize. Please retry shortly.",
+        },
+      }));
+    } else {
+      response.destroy();
+    }
+  }
 }
 
 const isMain = process.argv[1]?.endsWith("server.js") || process.argv[1]?.endsWith("server.ts");
