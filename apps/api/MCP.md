@@ -39,9 +39,8 @@ Authorization: Bearer <token>
    ```
 2. Only the **SHA-256 hash** of the token is stored in PostgreSQL. Missing, malformed, invalid, revoked, or expired tokens return HTTP `401`.
 3. In local or single-instance deployments, MCP sessions (`mcp-session-id`) are bound to the authenticated `userId`; reusing another user's session ID returns HTTP `403`.
-
-For serverless deployments such as Vercel, set `MCP_STATELESS=true` (the Vercel runtime automatically enables this mode as well). Each authenticated POST creates a fresh Streamable HTTP transport and MCP server instance, and the request is processed without an `mcp-session-id`. Persistent cart, confirmation and order state remains in PostgreSQL and is always user-scoped. Stateless mode supports POST tool calls; GET subscriptions and DELETE session termination return `405` because no long-lived session exists. This avoids relying on process-local memory when consecutive requests can reach different function instances.
-4. Every tool call re-resolves `AuthContext` from the current request's verified Bearer token — never from a client-supplied `userId`.
+4. For serverless deployments such as Vercel, set `MCP_STATELESS=true`. Each authenticated POST creates a fresh Streamable HTTP transport and MCP server instance and is processed without an `mcp-session-id`. Cart, confirmation and order state remains in PostgreSQL and is always user-scoped. Stateless mode supports POST tool calls; GET subscriptions and DELETE session termination return `405` because no long-lived session exists. This avoids relying on process-local memory when consecutive requests can reach different function instances.
+5. Every tool call re-resolves `AuthContext` from the current request's verified Bearer token — never from a client-supplied `userId`.
 
 ---
 
