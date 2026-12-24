@@ -10,6 +10,7 @@ import { ToolTraceCard, type UiToolTrace } from "@/components/ToolTraceCard";
 import {
   ApiClientError,
   fetchRestaurantMenu,
+  logoutAccount,
   searchRestaurants,
   streamChatTurn,
   type RestaurantMenuResponse,
@@ -123,6 +124,7 @@ export default function ChatWorkspacePage() {
   const handleResetSession = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    if (session?.token) void logoutAccount(session.token).catch(() => undefined);
     clearSession();
     setSession(null);
     setMessages([]);
