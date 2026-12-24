@@ -55,6 +55,8 @@ export const addToCartBodySchema = z.object({
   dishId: z.string().trim().min(1).max(64),
   quantity: z.number().int().min(1).max(50),
   replaceCart: z.boolean().optional(),
+  setQuantity: z.boolean().optional(),
+  remove: z.boolean().optional(),
 });
 
 export const dishIdParamsSchema = z.object({
