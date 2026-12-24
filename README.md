@@ -122,7 +122,7 @@ The browser E2E covers account creation/login, profile retrieval, cart edits/rem
 
 **Live Gemini evaluation has not yet been recorded.** Run `pnpm eval:intents --count 25` (minimum) or `pnpm eval:intents --all` after configuring a valid `GEMINI_API_KEY` on the API server. CI does not invent or substitute live model scores.
 
-The hardening branch and draft PR #1 remain separate from `main`. The current Vercel account has temporarily reached its daily free-tier deployment API limit; the latest commit is not yet confirmed as a public Preview deployment. See `PROJECT_STATUS.md` for the exact release gates.
+The hardening branch and draft PR #1 remain separate from `main`. The existing Vercel API Preview alias currently returns HTTP 500 before Fastify route handling. Vercel logs identify the cause as a missing default Node request handler in the deployed older commit; the hardening branch now exports and tests that handler, but a fresh deployment is still pending because the deployment API previously reported the free-tier daily quota limit. See `PROJECT_STATUS.md` for the exact release gates.
 
 ## API and MCP contracts
 
