@@ -741,8 +741,9 @@ describe("Phase 2B Fastify REST API (inject)", () => {
         expect(response.statusCode).toBe(204);
         expect(response.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
         expect(response.headers["access-control-allow-methods"]).toContain(method);
-        expect(response.headers["access-control-allow-headers"]).toContain("authorization");
-        expect(response.headers["access-control-allow-headers"]).toContain("content-type");
+        const allowedHeaders = String(response.headers["access-control-allow-headers"] || "").toLowerCase();
+        expect(allowedHeaders).toContain("authorization");
+        expect(allowedHeaders).toContain("content-type");
       }
     } finally {
       await s.app.close();
