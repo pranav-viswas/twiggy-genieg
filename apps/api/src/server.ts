@@ -47,12 +47,9 @@ export function buildServer(options: BuildServerOptions) {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
-  const isLocalHostOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
-  const allowedOrigins = new Set([env.CORS_ORIGIN]);
-
   app.register(cors, {
     origin: (origin, callback) => {
-      if (!origin || isLocalHostOrigin.test(origin) || allowedOrigins.has(origin)) {
+      if (isAllowedBrowserOrigin(origin, env.CORS_ORIGIN)) {
         callback(null, true);
         return;
       }
