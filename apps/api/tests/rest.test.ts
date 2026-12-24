@@ -725,6 +725,30 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     });
     expect(tampered.statusCode).toBe(409);
   });
+  it("allows browser CORS preflight for cart PATCH and DELETE operations", async () => {
+    const s = createTestServer();
+    try {
+      for (const method of ["PATCH", "DELETE"]) {
+        const response = await s.app.inject({
+          method: "OPTIONS",
+          url: "/api/cart/items/D0001",
+          headers: {
+            origin: "http://localhost:3000",
+            "access-control-request-method": method,
+            "access-control-request-headers": "authorization,content-type",
+          },
+        });
+        expect(response.statusCode).toBe(204);
+        expect(response.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
+        expect(response.headers["access-control-allow-methods"]).toContain(method);
+        expect(response.headers["access-control-allow-headers"]).toContain("authorization");
+        expect(response.headers["access-control-allow-headers"]).toContain("content-type");
+      }
+    } finally {
+      await s.app.close();
+    }
+  });
+
   it("streams the authenticated initial order status over SSE", async () => {
     const s = createTestServer();
     try {
