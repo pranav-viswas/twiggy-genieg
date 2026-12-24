@@ -24,7 +24,7 @@ flowchart LR
   Agent --> Services
 ```
 
-The REST API, MCP tools and Genie agent share the same catalogue, cart and order services. Safety decisions are made by those services—not delegated to the language model.
+The REST API, MCP tools and Genie agent share the same catalogue, cart and order services. Safety decisions are made by those services—not delegated to the language model. City-only evaluation users have no real delivery address or coordinates; the ETA simulator uses a deterministic city-center point only for distance calculation and never treats it as a street address.
 
 ## Core safeguards
 
