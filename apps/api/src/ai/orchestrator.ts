@@ -6,6 +6,7 @@ import {
   type ChatStreamEvent,
   type ConversationMessage,
   type LlmProvider,
+  type LlmTokenUsage,
   type ToolCallRequest,
 } from "./types.js";
 
@@ -451,6 +452,12 @@ export class AgentOrchestrator {
       { role: "user", text: userMessage },
     ];
     const toolDeclarations = [...this.registry.values()].map((t) => t.declaration);
+    const totalUsage: LlmTokenUsage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      thoughtTokens: 0,
+      cachedInputTokens: 0,
+    };
 
     for (let iteration = 1; iteration <= this.maxIterations; iteration++) {
       if (signal?.aborted) return;
@@ -520,6 +527,7 @@ export class AgentOrchestrator {
           reply,
           iterations: iteration,
           iterationsExhausted: false,
+          usage: totalUsage,
         };
         return;
       }
@@ -663,6 +671,7 @@ export class AgentOrchestrator {
       reply: fallback,
       iterations: this.maxIterations,
       iterationsExhausted: true,
+      usage: totalUsage,
     };
   }
 }
