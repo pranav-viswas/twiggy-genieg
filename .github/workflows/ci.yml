@@ -1,0 +1,70 @@
+name: Twiggy Genie CI
+
+on:
+  push:
+    branches: [main, "agent/**"]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: twiggy-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/twiggy_ci
+      APPROVAL_SECRET: ci-only-secret-at-least-32-bytes-long
+      NODE_ENV: test
+      DATASET_DIR: data/extracted/twiggy_genie_v1
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.6.1 --activate
+          pnpm --version
+
+      - name: Install workspace
+        run: pnpm install --frozen-lockfile
+
+      - name: Download and verify official dataset
+        run: |
+          mkdir -p data/extracted
+          curl --fail --location --retry 3 \
+            https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip \
+            --output /tmp/twiggy_genie_v1.zip
+          echo "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f  /tmp/twiggy_genie_v1.zip" | sha256sum --check
+          unzip -q /tmp/twiggy_genie_v1.zip -d data/extracted
+          test -f data/extracted/twiggy_genie_v1/restaurants.json
+          test -f data/extracted/twiggy_genie_v1/dishes.json
+          test -f data/extracted/twiggy_genie_v1/intents.json
+
+      - name: Audit dataset
+        run: pnpm audit:dataset
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit and integration tests
+        run: pnpm test
+
+      - name: Build all workspaces
+        run: pnpm build
+
+      - name: Lint
+        run: pnpm lint
