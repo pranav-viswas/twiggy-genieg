@@ -513,7 +513,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
     "cancel_order",
     {
       description:
-        "Cancel an order owned by the authenticated user while it is still in a cancellable state (CONFIRMED or PREPARING).",
+        "Cancel an order owned by the authenticated user while it is still in a cancellable state (PLACED, ACCEPTED or PREPARING).",
       inputSchema: {
         orderId: z.string().trim().min(1).max(128).describe("Order ID to cancel."),
         reason: z
