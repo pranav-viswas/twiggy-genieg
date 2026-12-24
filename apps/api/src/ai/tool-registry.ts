@@ -1,6 +1,6 @@
 import { citySchema, MCP_TOOL_NAMES, type McpToolName } from "@twiggy/shared";
 import { z } from "zod";
-import type { CartService, CatalogService, OrderService, AuthContext } from "../services/index.js";
+import { DomainError, type CartService, type CatalogService, type OrderService, type AuthContext } from "../services/index.js";
 import type { ToolDeclaration } from "./types.js";
 
 export interface ToolExecutionDependencies {
@@ -9,6 +9,10 @@ export interface ToolExecutionDependencies {
   orderService: OrderService;
   /** Trusted server-side map of confirmationId -> server-issued highValueApprovalToken. */
   approvedConfirmationTokens?: Readonly<Record<string, string>>;
+  /** Web Genie only: require a separate affirmative turn before place_order. */
+  requireExplicitUserConfirmation?: boolean;
+  /** Confirmation id authorized by the API only after an explicit affirmative user message. */
+  confirmedOrderConfirmationId?: string;
 }
 
 export interface RegisteredTool {
@@ -267,6 +271,16 @@ export function buildToolRegistry(): ReadonlyMap<string, RegisteredTool> {
       placeOrderSchema,
       async (auth, raw, deps) => {
         const args = raw as z.infer<typeof placeOrderSchema>;
+        if (
+          deps.requireExplicitUserConfirmation &&
+          args.confirmationId !== deps.confirmedOrderConfirmationId
+        ) {
+          throw new DomainError(
+            "USER_CONFIRMATION_REQUIRED",
+            "Show the order preview and wait for a separate explicit yes before placing the order.",
+            409,
+          );
+        }
         // Prefer server-side verified approval token if present; otherwise pass through to OrderService
         // which cryptographically verifies HMAC-SHA256 binding and fails closed if missing/invalid.
         const serverApprovedToken = deps.approvedConfirmationTokens?.[args.confirmationId];
