@@ -208,4 +208,6 @@ Known dataset edge cases are described in [the dataset audit](docs/DATASET_AUDIT
 - Keep secrets only in local `.env` or hosting-provider secret variables.
 - Use a separate restricted database role for the running application.
 - Rotate any API key or database password that has been shared outside the secret store.
-- Do not expose raw bearer tokens, passwords, database URLs or HMAC approval tokens in logs or evaluation artifacts.
+- Do not expose raw bearer tokens, passwords, database URLs or HMAC approval tokens in logs or evaluation artifacts.- Search filters include cuisine, exact dish type, official restaurant price band (1–3), rating, spice, total budget and ETA.
+
+
