@@ -10,6 +10,7 @@
   },
   "scripts": {
     "audit:dataset": "node scripts/audit-dataset.mjs",
+    "eval:test": "node scripts/test-evaluation-safety.mjs",
     "build": "pnpm -r --sort build",
     "typecheck": "pnpm -r --sort build && pnpm -r --sort typecheck",
     "lint": "eslint .",
