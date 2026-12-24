@@ -90,12 +90,12 @@ export default function LandingPage() {
               </p>
 
               <div className="hero-cta-row">
-                <Link href="/onboarding" className="btn btn-primary btn-lg">
-                  Set dining profile
+                <Link href="/signup" className="btn btn-primary btn-lg">
+                  Create free account
                   <ArrowRight size={17} />
                 </Link>
-                <Link href="/chat" className="btn btn-secondary btn-lg">
-                  Open Genie workspace
+                <Link href="/onboarding" className="btn btn-secondary btn-lg">
+                  Try evaluator flow
                 </Link>
               </div>
 
@@ -155,7 +155,7 @@ export default function LandingPage() {
                 }}
               >
                 <span>Streaming SSE · Gemini</span>
-                <span>Checkout UI arrives in Phase 4D</span>
+                <span>Live cart · explicit order confirmation</span>
               </div>
             </div>
           </div>
@@ -232,8 +232,8 @@ export default function LandingPage() {
             gap: "0.75rem",
           }}
         >
-          <span>Twiggy Genie · Phase 4C Discovery &amp; Streaming Chat UI</span>
-          <span>Cart checkout &amp; order confirmation UI ship in Phase 4D.</span>
+          <span>Twiggy Genie · AI food discovery, ordering &amp; MCP</span>
+          <span>Sign up · discover · preview · confirm · track.</span>
         </div>
       </footer>
     </>
