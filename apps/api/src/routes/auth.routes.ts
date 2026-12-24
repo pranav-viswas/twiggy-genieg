@@ -6,6 +6,7 @@ import {
   registerAccountBodySchema,
 } from "../schemas/rest.schemas.js";
 import type { AuthService } from "../services/index.js";
+import type { LoginAccountInput, RegisterAccountInput } from "../services/auth.service.js";
 
 const WINDOW_MS = 60_000;
 const MAX_AUTH_ATTEMPTS_PER_WINDOW = 10;
@@ -45,7 +46,8 @@ export function registerAuthRoutes(
         return;
       }
 
-      const session = await authService.registerUser(request.body);
+      const input = registerAccountBodySchema.parse(request.body) as RegisterAccountInput;
+      const session = await authService.registerUser(input);
       reply.code(201).send(session);
     },
   });
@@ -65,7 +67,8 @@ export function registerAuthRoutes(
         return;
       }
 
-      const session = await authService.loginUser(request.body);
+      const input = loginAccountBodySchema.parse(request.body) as LoginAccountInput;
+      const session = await authService.loginUser(input);
       reply.code(200).send(session);
     },
   });
