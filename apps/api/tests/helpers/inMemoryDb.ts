@@ -299,8 +299,30 @@ export function createInMemoryDb(seed?: {
 
         return args.include?.profile ? { ...user, profile: profiles.get(id) ?? null } : user;
       },
+      async findUnique(args: { where: { email?: string; id?: string }; include?: { profile?: boolean } }) {
+        const user = [...users.values()].find((u) =>
+          (args.where.email !== undefined && u.email === args.where.email) ||
+          (args.where.id !== undefined && u.id === args.where.id),
+        );
+        if (!user) return null;
+        return args.include?.profile ? { ...user, profile: profiles.get(user.id) ?? null } : { ...user };
+      },
     },
     authToken: {
+      async create(args: { data: { userId: string; tokenHash: string; label?: string; expiresAt: Date } }) {
+        const id = crypto.randomUUID();
+        const token: AuthTokenRow = {
+          id,
+          userId: args.data.userId,
+          tokenHash: args.data.tokenHash,
+          label: args.data.label ?? "account",
+          expiresAt: args.data.expiresAt,
+          revokedAt: null,
+          createdAt: now,
+        };
+        tokens.set(id, token);
+        return { ...token };
+      },
       async findUnique(args: { where: { tokenHash: string } }) {
         const found = [...tokens.values()].find((t) => t.tokenHash === args.where.tokenHash);
         if (!found) return null;
