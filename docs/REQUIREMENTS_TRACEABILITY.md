@@ -30,7 +30,7 @@ This matrix distinguishes implementation, automated verification, and external r
 | Missing fish allergen metadata | Unknown fish metadata is not proof of safety | Seed/import status, REST fish-allergy test, evaluator recommendation scan |
 | Intent 6: “Spice House 7” | Exact not-found; no silent substitution | Catalogue exact-match handling and REST test |
 | Restaurant prompt injection | Treat supplied descriptions as untrusted data | Tool-result/system instructions, markers and eight-record regression test |
-| Closed restaurants | Block cart addition and order placement | Cart/order domain services and REST tests |
+| City-only evaluation users | Use deterministic city-center coordinates for ETA only; never fabricate a street address | `CITY_CENTER_COORDS` fallback; shared rules test verifies equality with explicit simulation coordinates |\n| Closed restaurants | Block cart addition and order placement | Cart/order domain services and REST tests |
 | Budget | Include ₹30 delivery in final total | Integer-paise pricing and REST tests |
 | High-value threshold | Strictly above ₹2,000 requires bound explicit HMAC approval | Confirmation binding, approval and replay tests |
 
