@@ -269,7 +269,7 @@ export function DiscoveryPanel({
               </div>
 
               <div style={{ fontSize: "0.82rem", color: "var(--charcoal-500)" }}>
-                {r.cuisine} · <Clock size={12} style={{ verticalAlign: "-2px" }} /> {r.etaMinutes}{" "}
+                {r.cuisine} · Price band {r.priceBand} · <Clock size={12} style={{ verticalAlign: "-2px" }} /> {r.etaMinutes}{" "}
                 min · {r.matchingDishCount} safe dishes
               </div>
 
