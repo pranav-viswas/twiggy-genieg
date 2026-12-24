@@ -633,7 +633,7 @@ export class OrderService {
             taxPaise: pricing.taxPaise,
             totalPaise: pricing.totalPaise,
             etaMinutes: confirmation.etaMinutes,
-            deliveryAddress: input.deliveryAddress ?? null,
+            deliveryAddress: input.deliveryAddress ?? auth.profile.address ?? null,
             items: {
               create: cart.items.map((i) => ({
                 dishId: i.dish.id,
