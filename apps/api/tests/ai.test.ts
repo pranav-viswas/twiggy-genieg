@@ -677,3 +677,37 @@ it("captures actual Gemini token usage for both streaming and non-streaming gene
     },
   });
 });
+
+
+it("marks a pending order confirmation only after Genie generates a confirmation question", async () => {
+  const env = createTestEnv();
+  const created = await env.authService.createEvalUserAndToken({
+    diet: "veg",
+    allergens: [],
+    city: "Bengaluru",
+  });
+  const auth = await env.authService.verifyBearerToken(created.token);
+  await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+  const previewProvider = new MockProvider([
+    {
+      text: null,
+      toolCalls: [{ id: "preview-call", name: "preview_order", args: {} }],
+    },
+    {
+      text: "Your cart preview is ready. Would you like me to place the order? Reply yes to confirm.",
+      toolCalls: [],
+    },
+  ]);
+  const agent = new AgentOrchestrator({
+    provider: previewProvider,
+    catalogService: env.catalogService,
+    cartService: env.cartService,
+    orderService: env.orderService,
+    requireExplicitUserConfirmation: true,
+  });
+
+  const result = await agent.runTurn(auth, { userMessage: "Preview my order." });
+  expect(result.reply).toContain("Reply yes to confirm.");
+  expect(result.trace.some((entry) => entry.toolName === "preview_order" && !entry.isError)).toBe(true);
+  expect(await env.orderService.getLatestPendingConfirmationId(auth)).toBeTruthy();
+});
