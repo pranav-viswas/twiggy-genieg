@@ -24,16 +24,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.1
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
 
-      - name: Enable pnpm
+      - name: Verify toolchain
         run: |
-          corepack enable
-          corepack prepare pnpm@10.6.1 --activate
+          node --version
           pnpm --version
 
       - name: Install workspace
