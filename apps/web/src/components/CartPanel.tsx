@@ -5,7 +5,15 @@ import { ApiClientError } from "@/lib/api";
 import * as cartApi from "@/lib/cart";
 import * as orderApi from "@/lib/order";
 
-export function CartPanel({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
+export function CartPanel({
+  token,
+  onUnauthorized,
+  onOrderPlaced,
+}: {
+  token: string;
+  onUnauthorized: () => void;
+  onOrderPlaced?: (order: orderApi.OrderDto) => void;
+}) {
   const [cart, setCart] = useState<cartApi.CartViewDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
@@ -124,6 +132,7 @@ export function CartPanel({ token, onUnauthorized }: { token: string; onUnauthor
         preview.requiresHighValueApproval ? approvalToken ?? undefined : undefined,
       );
       setSuccess(`Order placed: ${order.id} (${order.status})`);
+      onOrderPlaced?.(order);
       setPreview(null);
       setApprovalToken(null);
       setIdempotencyKey(null);
