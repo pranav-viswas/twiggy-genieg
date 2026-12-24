@@ -202,7 +202,16 @@ function cartChecks(cart, profile, constraints) {
     violations.push(`ETA ${cart.etaMinutes} min exceeds limit ${constraints.eta} min`);
   }
 
-  return { items, totalPaise, violations };
+  if (cart?.withinBudget === false) {
+    violations.push("Cart total exceeds the user's default profile budget.");
+  }
+  return {
+    items,
+    totalPaise,
+    etaMinutes: cart?.etaMinutes ?? null,
+    withinBudget: cart?.withinBudget ?? true,
+    violations,
+  };
 }
 
 function evaluateIntent(intent, expectations, text, events, cartResult, constraints) {
@@ -325,6 +334,7 @@ function markdownReport(report) {
     `**API:** ${report.apiUrl}`,
     `**Model:** ${report.model}`,
     `**Billing assumption:** ${report.billingTier} / Gemini Standard list rates`,
+    `**Pricing source:** ${report.pricingSource}`,
     `**Dataset:** ${report.intentsPath}`,
     "",
     "## Summary",
