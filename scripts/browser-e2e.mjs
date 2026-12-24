@@ -81,7 +81,7 @@ async function main() {
 
     // M1: login produces a new usable session and restores the profile.
     await page.getByRole("button", { name: "Log out" }).click();
-    await page.waitForURL("**/onboarding", { timeout: 10_000 });
+    await page.waitForURL(`${WEB_URL}/`, { timeout: 10_000 });
     await page.goto(`${WEB_URL}/login`, { waitUntil: "domcontentloaded" });
     await page.getByLabel("Email").fill(EMAIL);
     await page.getByLabel("Password").fill(PASSWORD);
@@ -143,7 +143,8 @@ async function main() {
 
     // Evaluator onboarding: token creation, browser session save and navigation must work.
     await page.getByRole("button", { name: "Log out" }).click();
-    await page.waitForURL("**/onboarding", { timeout: 10_000 });
+    await page.waitForURL(`${WEB_URL}/`, { timeout: 10_000 });
+    await page.goto(`${WEB_URL}/onboarding`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Start chatting" }).click();
     await page.waitForURL("**/chat", { timeout: 15_000 });
     const evalToken = await sessionToken(page);
