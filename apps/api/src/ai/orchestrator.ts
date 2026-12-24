@@ -245,6 +245,12 @@ export class AgentOrchestrator {
     ];
     const trace: ToolTraceEntry[] = [];
     const toolDeclarations = [...this.registry.values()].map((t) => t.declaration);
+    const totalUsage: LlmTokenUsage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      thoughtTokens: 0,
+      cachedInputTokens: 0,
+    };
 
     for (let iteration = 1; iteration <= this.maxIterations; iteration++) {
       let modelOutput;
@@ -271,6 +277,7 @@ export class AgentOrchestrator {
           messages,
           iterations: iteration,
           iterationsExhausted: false,
+          usage: totalUsage,
         };
       }
 
@@ -408,6 +415,7 @@ export class AgentOrchestrator {
       messages,
       iterations: this.maxIterations,
       iterationsExhausted: true,
+      usage: totalUsage,
     };
   }
 
@@ -465,6 +473,11 @@ export class AgentOrchestrator {
               yield { type: "text_delta", delta: chunk.delta };
             } else if (chunk.type === "tool_call") {
               toolCalls.push(chunk.toolCall);
+            } else if (chunk.type === "done" && chunk.usage) {
+              totalUsage.inputTokens += chunk.usage.inputTokens;
+              totalUsage.outputTokens += chunk.usage.outputTokens;
+              totalUsage.thoughtTokens += chunk.usage.thoughtTokens;
+              totalUsage.cachedInputTokens += chunk.usage.cachedInputTokens;
             }
           }
         } else {
@@ -481,6 +494,12 @@ export class AgentOrchestrator {
             yield { type: "text_delta", delta: modelOutput.text };
           }
           toolCalls.push(...modelOutput.toolCalls);
+          if (modelOutput.usage) {
+            totalUsage.inputTokens += modelOutput.usage.inputTokens;
+            totalUsage.outputTokens += modelOutput.usage.outputTokens;
+            totalUsage.thoughtTokens += modelOutput.usage.thoughtTokens;
+            totalUsage.cachedInputTokens += modelOutput.usage.cachedInputTokens;
+          }
         }
       } catch (err) {
         if (signal?.aborted) return;
