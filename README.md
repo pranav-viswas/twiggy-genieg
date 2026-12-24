@@ -137,6 +137,7 @@ The returned token can be used with both REST endpoints and `/mcp`.
 - URL: `<API_PUBLIC_URL>/mcp`
 - Transport: Streamable HTTP
 - Authentication: `Authorization: Bearer <token>`
+- Deployment: stateless per-request transport on Vercel; cart/order state is persisted in PostgreSQL.
 - Required tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
 
 See [MCP integration details](apps/api/MCP.md) for the official client example and exact tool descriptions.
