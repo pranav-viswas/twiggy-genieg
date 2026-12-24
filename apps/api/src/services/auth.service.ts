@@ -55,9 +55,8 @@ function derivePasswordKey(password: string, salt: Buffer): Promise<Buffer> {
 export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16);
   const key = await derivePasswordKey(password, salt);
-  return `scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.toString("base64url")}${key.toString("base64url")}`;
+  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString("base64url")}$${key.toString("base64url")}`;
 }
-
 /** Constant-time password verification; malformed hashes fail closed. */
 export async function verifyPassword(password: string, encoded: string): Promise<boolean> {
   const parts = encoded.split("$");
