@@ -245,3 +245,10 @@ The original phase entries above preserve the chronological development log. The
 - Passed: dataset checksum/audit, evaluator recommendation-safety self-test, Prisma generation, isolated PostgreSQL migration/seed, typecheck, unit/integration tests, production builds, Chromium browser E2E and lint.
 - The API has an explicit Vercel Node handler export; a dedicated API test asserts the default export exists, and standalone startup is disabled under `VERCEL=1`.
 - The external API Preview smoke still returns HTTP 500 from the older deployed commit `0fa40eb…`, whose runtime lacks the handler. The smoke step is temporarily non-blocking and visibly failed in logs. A fresh Vercel deployment of the current branch is still required.
+
+### M4/M5 High-Value Agent Consent — 2026-12-24
+- Added server-side lookup of a high-value approval only when the current authenticated user's pending confirmation has a stored approval timestamp and hash, is unexpired/unconsumed/uninvalidated, and the cart id/version still match.
+- The API reconstructs the HMAC bound to `confirmationId`, `userId`, `cartVersion` and `totalPaise`, hashes it and timing-safely compares with the stored approval hash before passing the token to the tool executor.
+- The raw token is never passed to the model or sent in chat SSE. No client-supplied boolean/token is trusted.
+- Regression test covers preview → bare yes (must fail) → explicit high-value approve endpoint (representing the CartPanel button) → separate second yes (must place order).
+- Verified by full CI run `51629311696`, job `159584410439`.
