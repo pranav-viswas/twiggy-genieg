@@ -27,11 +27,14 @@ enum AllergenInfoStatus {
 }
 
 enum OrderStatus {
-  CONFIRMED
+  PLACED
+  ACCEPTED
   PREPARING
   OUT_FOR_DELIVERY
   DELIVERED
   CANCELLED
+  /// Legacy value retained for rows created before the lifecycle migration.
+  CONFIRMED
 }
 
 model User {
@@ -39,6 +42,7 @@ model User {
   email         String?             @unique
   name          String?
   isEval        Boolean             @default(false)
+  passwordHash  String?
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
   profile       UserProfile?
@@ -56,6 +60,7 @@ model UserProfile {
   diet        UserDiet
   allergens   String[] @default([])
   city        String
+  address     String?
   budgetPaise Int?
   lat         Float?
   lng         Float?
@@ -197,7 +202,7 @@ model Order {
   confirmationId   String            @unique
   confirmation     OrderConfirmation @relation(fields: [confirmationId], references: [id], onDelete: Restrict)
   idempotencyKey   String
-  status           OrderStatus       @default(CONFIRMED)
+  status           OrderStatus       @default(PLACED)
   subtotalPaise    Int
   deliveryFeePaise Int
   taxPaise         Int               @default(0)
