@@ -36,6 +36,7 @@ export const searchRestaurantsQuerySchema = z.object({
   maxBudgetRupees: z.coerce.number().positive().finite().optional(),
   maxEtaMinutes: z.coerce.number().int().positive().max(240).optional(),
   minRating: z.coerce.number().finite().min(0).max(5).optional(),
+  priceBand: z.coerce.number().int().min(1).max(3).optional(),
   vegType: z.enum(["veg", "egg", "nonveg"]).optional(),
   lat: z.coerce.number().finite().min(-90).max(90).optional(),
   lng: z.coerce.number().finite().min(-180).max(180).optional(),
