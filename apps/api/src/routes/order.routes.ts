@@ -14,6 +14,7 @@ export function registerOrderRoutes(
   app: FastifyInstance,
   orderService: OrderService,
   bearerAuth: preHandlerHookHandler,
+  configuredCorsOrigin: string,
 ): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
@@ -93,8 +94,15 @@ export function registerOrderRoutes(
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
         "X-Accel-Buffering": "no",
-        "Access-Control-Allow-Origin": request.headers.origin ?? "*",
-        "Access-Control-Allow-Credentials": "true",
+        ...(request.headers.origin &&
+        (request.headers.origin === configuredCorsOrigin ||
+          /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/i.test(request.headers.origin))
+          ? {
+              "Access-Control-Allow-Origin": request.headers.origin,
+              "Access-Control-Allow-Credentials": "true",
+              Vary: "Origin",
+            }
+          : {}),
       });
       rawRes.flushHeaders?.();
 
