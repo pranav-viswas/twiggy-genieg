@@ -582,28 +582,26 @@ describe("Phase 2B Fastify REST API (inject)", () => {
       });
       expect(tokenResponse.status).toBe(201);
       const { token } = (await tokenResponse.json()) as { token: string };
-      const headers = {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      };
+      const authHeaders = { authorization: `Bearer ${token}` };
+      const jsonHeaders = { ...authHeaders, "content-type": "application/json" };
 
       const add = await fetch(`${baseUrl}/api/cart/items`, {
         method: "POST",
-        headers,
+        headers: jsonHeaders,
         body: JSON.stringify({ dishId: "D0001", quantity: 1 }),
       });
       expect(add.status).toBe(200);
 
       const previewResponse = await fetch(`${baseUrl}/api/orders/preview`, {
         method: "POST",
-        headers,
+        headers: authHeaders,
       });
       expect(previewResponse.status).toBe(201);
       const preview = (await previewResponse.json()) as { confirmationId: string };
 
       const place = await fetch(`${baseUrl}/api/orders`, {
         method: "POST",
-        headers,
+        headers: jsonHeaders,
         body: JSON.stringify({
           confirmationId: preview.confirmationId,
           idempotencyKey: "sse-route-test",
@@ -722,7 +720,7 @@ describe("Phase 2B Fastify REST API (inject)", () => {
       expect(storedUser.email).toBe("twiggy.user@example.com");
       expect(storedUser.passwordHash).toBeTruthy();
       expect(storedUser.passwordHash).not.toBe("correct-horse-battery-staple");
-      expect(storedUser.passwordHash).toMatch(/^scrypt\\$16384\\$8\\$1\\$/);
+      expect(storedUser.passwordHash).toContain("scrypt$16384$8$1$");
       expect(await verifyPassword("correct-horse-battery-staple", storedUser.passwordHash!)).toBe(true);
       expect(await verifyPassword("wrong-password", storedUser.passwordHash!)).toBe(false);
 
