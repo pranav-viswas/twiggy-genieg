@@ -114,7 +114,7 @@ export default function ChatWorkspacePage() {
         `Order: ${update.orderId}`,
         `Estimated delivery: ${update.etaMinutes} min`,
         eventNote ? `Update: ${eventNote}` : "",
-      ].filter(Boolean).join("\\n");
+      ].filter(Boolean).join("\n");
 
       setMessages((prev) => {
         const messageId = `live-order-${orderId}`;
