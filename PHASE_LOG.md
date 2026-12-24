@@ -238,3 +238,10 @@ The original phase entries above preserve the chronological development log. The
 - Branch head: `e3cd7a0c2a913130aae1ab94d6dfa1260f3fe8dc`.
 - Passed: official dataset checksum/audit; evaluator recommendation-safety self-test; Prisma generation; isolated PostgreSQL migration/seed; TypeScript check; API/domain/MCP/chat tests; production builds; Playwright Chromium browser E2E (account/profile/location consent, cart edits, preview, placement, live tracking/cancel, evaluator onboarding); lint.
 - The public API smoke returned HTTP 500 from the old deployed Preview alias, before route handling. Runtime logs showed the old deployment's missing default Node handler. The source now exports a default Vercel handler and CI tests its presence, but a new Vercel deployment is still required to verify it publicly.
+
+### Latest Full Local CI Run — 2026-12-24 (Run 244)
+- Workflow run: `51628380150`, job `159581318138`.
+- Verified source commit: `77bcb5fec7c6e94505b663b8f0f8a03a920d2b0c`.
+- Passed: dataset checksum/audit, evaluator recommendation-safety self-test, Prisma generation, isolated PostgreSQL migration/seed, typecheck, unit/integration tests, production builds, Chromium browser E2E and lint.
+- The API has an explicit Vercel Node handler export; a dedicated API test asserts the default export exists, and standalone startup is disabled under `VERCEL=1`.
+- The external API Preview smoke still returns HTTP 500 from the older deployed commit `0fa40eb…`, whose runtime lacks the handler. The smoke step is temporarily non-blocking and visibly failed in logs. A fresh Vercel deployment of the current branch is still required.
