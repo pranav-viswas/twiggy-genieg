@@ -162,7 +162,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         }
       };
 
-      request.raw.once("close", onClose);
+      request.raw.once("aborted", onClose);
       rawRes.once("close", onClose);
 
       const safeWrite = (eventType: string, payload: unknown): boolean => {
@@ -194,7 +194,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
           message: "An unexpected error occurred during streaming.",
         });
       } finally {
-        request.raw.off("close", onClose);
+        request.raw.off("aborted", onClose);
         rawRes.off("close", onClose);
         if (!rawRes.writableEnded && !rawRes.destroyed) {
           rawRes.end();
