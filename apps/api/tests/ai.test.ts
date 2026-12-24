@@ -711,3 +711,57 @@ it("marks a pending order confirmation only after Genie generates a confirmation
   expect(result.trace.some((entry) => entry.toolName === "preview_order" && !entry.isError)).toBe(true);
   expect(await env.orderService.getLatestPendingConfirmationId(auth)).toBeTruthy();
 });
+
+
+it("uses setQuantity for exact multi-turn quantity edits and remove for deletions", async () => {
+  const env = createTestEnv();
+  const created = await env.authService.createEvalUserAndToken({
+    diet: "veg",
+    allergens: [],
+    city: "Bengaluru",
+  });
+  const auth = await env.authService.verifyBearerToken(created.token);
+  await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+
+  const setProvider = new MockProvider([
+    {
+      text: null,
+      toolCalls: [{
+        id: "set-quantity",
+        name: "add_to_cart",
+        args: { dishId: "D0001", quantity: 2, setQuantity: true },
+      }],
+    },
+    { text: "I updated the quantity to two.", toolCalls: [] },
+  ]);
+  const setAgent = new AgentOrchestrator({
+    provider: setProvider,
+    catalogService: env.catalogService,
+    cartService: env.cartService,
+    orderService: env.orderService,
+  });
+  await setAgent.runTurn(auth, { userMessage: "Make it two." });
+  const afterSet = await env.cartService.viewCart(auth);
+  expect(afterSet.items[0]?.quantity).toBe(2);
+
+  const removeProvider = new MockProvider([
+    {
+      text: null,
+      toolCalls: [{
+        id: "remove-item",
+        name: "add_to_cart",
+        args: { dishId: "D0001", quantity: 1, remove: true },
+      }],
+    },
+    { text: "I removed that dish from your cart.", toolCalls: [] },
+  ]);
+  const removeAgent = new AgentOrchestrator({
+    provider: removeProvider,
+    catalogService: env.catalogService,
+    cartService: env.cartService,
+    orderService: env.orderService,
+  });
+  await removeAgent.runTurn(auth, { userMessage: "Remove the idli." });
+  const afterRemove = await env.cartService.viewCart(auth);
+  expect(afterRemove.items).toHaveLength(0);
+});
