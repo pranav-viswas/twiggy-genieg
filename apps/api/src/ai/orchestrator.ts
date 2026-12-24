@@ -51,6 +51,7 @@ export interface RunTurnOutput {
   messages: ConversationMessage[];
   iterations: number;
   iterationsExhausted: boolean;
+  usage: LlmTokenUsage;
 }
 
 const UNTRUSTED_TOOL_FRAME =
