@@ -245,6 +245,8 @@ export interface RegisterAccountRequest {
   diet: "veg" | "jain" | "eggetarian" | "nonveg";
   allergens: string[];
   city: SupportedCity;
+  lat?: number;
+  lng?: number;
   budget?: number;
 }
 
@@ -272,6 +274,8 @@ function toStoredAccountSession(data: AccountSessionApiResponse): StoredSession 
       allergens: data.profile.allergens,
       city: data.profile.city,
       address: data.profile.address ?? undefined,
+      lat: data.profile.lat ?? undefined,
+      lng: data.profile.lng ?? undefined,
       budget:
         data.profile.budgetPaise !== null
           ? data.profile.budgetPaise / 100
