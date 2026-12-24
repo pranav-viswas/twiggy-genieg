@@ -1,5 +1,5 @@
 import type { SupportedCity } from "@twiggy/shared";
-import type { UserProfilePrefs } from "./session";
+import type { StoredSession, UserProfilePrefs } from "./session";
 import { parseSseBuffer, type ChatSseEvent } from "./sse";
 
 export const API_BASE_URL =
@@ -235,4 +235,81 @@ export async function streamChatTurn(params: {
 export function formatRupeesFromPaise(paise: number): string {
   const rupees = paise / 100;
   return `₹${Number.isInteger(rupees) ? rupees : rupees.toFixed(2)}`;
+}
+
+export interface RegisterAccountRequest {
+  email: string;
+  name: string;
+  password: string;
+  address: string;
+  diet: "veg" | "jain" | "eggetarian" | "nonveg";
+  allergens: string[];
+  city: SupportedCity;
+  budget?: number;
+}
+
+interface AccountSessionApiResponse {
+  token: string;
+  userId: string;
+  expiresAt: string;
+  profile: {
+    diet: UserProfilePrefs["diet"];
+    allergens: string[];
+    city: SupportedCity;
+    address: string | null;
+    budgetPaise: number | null;
+    lat: number | null;
+    lng: number | null;
+  };
+}
+
+function toStoredAccountSession(data: AccountSessionApiResponse): StoredSession {
+  return {
+    token: data.token,
+    createdAt: new Date().toISOString(),
+    profile: {
+      diet: data.profile.diet,
+      allergens: data.profile.allergens,
+      city: data.profile.city,
+      address: data.profile.address ?? undefined,
+      budget:
+        data.profile.budgetPaise !== null
+          ? data.profile.budgetPaise / 100
+          : undefined,
+    },
+  };
+}
+
+/** Registers a customer account and creates its profile, cart, and bearer session. */
+export async function registerAccount(input: RegisterAccountRequest): Promise<StoredSession> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return toStoredAccountSession((await res.json()) as AccountSessionApiResponse);
+}
+
+/** Logs in an existing account and returns a fresh bearer session. */
+export async function loginAccount(input: {
+  email: string;
+  password: string;
+}): Promise<StoredSession> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return toStoredAccountSession((await res.json()) as AccountSessionApiResponse);
+}
+
+/** Revokes the current server-side token before clearing local session state. */
+export async function logoutAccount(token: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
 }
