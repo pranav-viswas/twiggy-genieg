@@ -38,6 +38,7 @@ The REST API, MCP tools and Genie agent share the same catalogue, cart and order
 - The web agent requires a separate affirmative user message before `place_order`. Orders above ₹2,000 also require a server-issued HMAC approval token bound to the confirmation, cart version and amount.
 - Order placement is transactional and idempotent. The simulator advances `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`.
 - Restaurant descriptions are untrusted data. Embedded instructions cannot change user identity, delivery address, approval state or order policy.
+- Order delivery address is sourced only from the authenticated user's saved profile; REST, MCP and Genie tool contracts do not accept a caller/model-provided address override.
 
 ## Stack
 
