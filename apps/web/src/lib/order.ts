@@ -96,11 +96,10 @@ export async function placeOrder(
   confirmationId: string,
   idempotencyKey: string,
   highValueApprovalToken?: string,
-  deliveryAddress?: string,
 ): Promise<PlaceOrderResult> {
   return request<PlaceOrderResult>("/api/orders", token, {
     method: "POST",
-    body: JSON.stringify({ confirmationId, idempotencyKey, highValueApprovalToken, deliveryAddress }),
+    body: JSON.stringify({ confirmationId, idempotencyKey, highValueApprovalToken }),
   });
 }
 
