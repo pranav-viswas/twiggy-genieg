@@ -98,9 +98,16 @@ async function main() {
       method: "POST",
       body: JSON.stringify({ dishId: "D0001", quantity: 1 }),
     });
-    assert.equal(added.status, 200, "A safe seeded dish should be addable to the user's cart.");
+    assert.equal(added.status, 200, `A safe seeded dish should be addable to the user's cart. Response: ${JSON.stringify(added.body)}`);
+    let authoritativeCart = await browserApi(page, token, "/api/cart");
+    assert.equal(authoritativeCart.status, 200, `The user's cart should be readable after add. Response: ${JSON.stringify(authoritativeCart.body)}`);
+    assert(
+      authoritativeCart.body.items?.some((item) => item.dishId === "D0001" && item.quantity === 1),
+      `The API cart should contain D0001 after add. Cart: ${JSON.stringify(authoritativeCart.body)}`,
+    );
 
     await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "Cart" }).waitFor({ timeout: 10_000 });
     const itemRow = page.locator("li").filter({ hasText: "Idli Sambar" });
     await itemRow.waitFor({ timeout: 10_000 });
     await itemRow.getByRole("button", { name: "+" }).click();
