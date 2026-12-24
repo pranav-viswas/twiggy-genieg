@@ -262,6 +262,7 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
       const names = list.tools.map((t) => t.name).sort();
       expect(names).toEqual([...MCP_TOOL_NAMES].sort());
       expect(list.tools).toHaveLength(8);
+      expect(list.tools.every((tool) => Boolean(tool.outputSchema))).toBe(true);
     } finally {
       await transport.terminateSession();
       await client.close();
@@ -333,6 +334,11 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
       const viewRes = await client.callTool({ name: "view_cart", arguments: {} });
       const cart = parseToolPayload<{ pricing: { totalPaise: number } }>(viewRes);
       expect(cart.pricing.totalPaise).toBe(23_000);
+      expect(viewRes.structuredContent).toMatchObject({
+        cartId: expect.any(String),
+        userId: expect.any(String),
+        version: expect.any(Number),
+      });
 
       const previewRes = await client.callTool({ name: "preview_order", arguments: {} });
       const preview = parseToolPayload<{ confirmationId: string }>(previewRes);
