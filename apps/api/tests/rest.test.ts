@@ -525,3 +525,60 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     expect(tampered.statusCode).toBe(409);
   });
 });
+  it("simulates the required PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED lifecycle", async () => {
+    const s = createTestServer();
+    try {
+      const tokenRes = await s.app.inject({
+        method: "POST",
+        url: "/api/eval/token",
+        payload: { diet: "veg", allergens: [], city: "Bengaluru" },
+      });
+      const token = tokenRes.json<{ token: string }>().token;
+      const headers = { authorization: `Bearer ${token}` };
+
+      const added = await s.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers,
+        payload: { dishId: "D0001", quantity: 1 },
+      });
+      expect(added.statusCode).toBe(200);
+
+      const preview = await s.app.inject({
+        method: "POST",
+        url: "/api/orders/preview",
+        headers,
+      });
+      const confirmationId = preview.json<{ confirmationId: string }>().confirmationId;
+
+      const placed = await s.app.inject({
+        method: "POST",
+        url: "/api/orders",
+        headers,
+        payload: { confirmationId, idempotencyKey: "lifecycle-e2e" },
+      });
+      expect(placed.statusCode).toBe(201);
+      const orderId = placed.json<{ order: { id: string; status: string } }>().order.id;
+      expect(placed.json<{ order: { status: string } }>().order.status).toBe("PLACED");
+
+      const expected: Array<[number, string]> = [
+        [1, "ACCEPTED"],
+        [4, "PREPARING"],
+        [10, "OUT_FOR_DELIVERY"],
+        [20, "DELIVERED"],
+      ];
+      for (const [minutes, status] of expected) {
+        s.advanceMinutes(minutes);
+        const tracked = await s.app.inject({
+          method: "GET",
+          url: `/api/orders/${orderId}`,
+          headers,
+        });
+        expect(tracked.statusCode).toBe(200);
+        expect(tracked.json<{ status: string }>().status).toBe(status);
+      }
+    } finally {
+      await s.app.close();
+    }
+  });
+
