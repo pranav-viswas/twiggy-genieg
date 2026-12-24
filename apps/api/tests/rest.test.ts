@@ -420,6 +420,57 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     }
   });
 
+  it("sets total line quantity for 'make it two' and removes dishes explicitly", async () => {
+    const s = createTestServer();
+    try {
+      const token = (
+        await s.app.inject({
+          method: "POST",
+          url: "/api/eval/token",
+          payload: { diet: "veg", allergens: [], city: "Bengaluru" },
+        })
+      ).json<{ token: string }>().token;
+      const headers = { authorization: `Bearer ${token}` };
+
+      const addOne = await s.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers,
+        payload: { dishId: "D0001", quantity: 1 },
+      });
+      expect(addOne.statusCode).toBe(200);
+      expect(addOne.json<{ items: Array<{ quantity: number }> }>().items[0]?.quantity).toBe(1);
+
+      const setTwo = await s.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers,
+        payload: { dishId: "D0001", quantity: 2, setQuantity: true },
+      });
+      expect(setTwo.statusCode).toBe(200);
+      expect(setTwo.json<{ items: Array<{ quantity: number }> }>().items[0]?.quantity).toBe(2);
+
+      const addOneMore = await s.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers,
+        payload: { dishId: "D0001", quantity: 1 },
+      });
+      expect(addOneMore.json<{ items: Array<{ quantity: number }> }>().items[0]?.quantity).toBe(3);
+
+      const remove = await s.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers,
+        payload: { dishId: "D0001", quantity: 1, remove: true },
+      });
+      expect(remove.statusCode).toBe(200);
+      expect(remove.json<{ items: unknown[] }>().items).toHaveLength(0);
+    } finally {
+      await s.app.close();
+    }
+  });
+
   it("handles cart operations, fish allergy, closed restaurant, and confirmation invalidation", async () => {
     const s = createTestServer();
     const { token } = (
