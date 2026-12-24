@@ -5,6 +5,8 @@ export interface UserProfilePrefs {
   allergens: string[];
   city: SupportedCity;
   address?: string;
+  lat?: number;
+  lng?: number;
   budget?: number;
 }
 
