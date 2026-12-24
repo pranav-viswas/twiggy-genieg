@@ -54,7 +54,7 @@ export interface ChatRouteDependencies {
 }
 
 function isExplicitAffirmative(message: string): boolean {
-  return /^(?:yes|yes please|confirm|confirm order|place it|go ahead|proceed|do it|i confirm|please place(?: the order)?)\\s*[.!]*$/i.test(
+  return /^(?:yes|yes please|confirm|confirm order|place it|go ahead|proceed|do it|i confirm|please place(?: the order)?)\s*[.!]*$/i.test(
     message.trim(),
   );
 }
