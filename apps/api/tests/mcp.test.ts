@@ -269,6 +269,32 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
     }
   });
 
+  it("supports stateless Streamable HTTP requests across independent serverless POSTs", async () => {
+    const previous = process.env.MCP_STATELESS;
+    process.env.MCP_STATELESS = "true";
+    try {
+      const h = await startTestMcpServer();
+      const token = await createEvalToken(h, { diet: "veg", allergens: [], city: "Bengaluru" });
+      const { client } = await connectMcpClient(h.mcpUrl, token);
+
+      const listed = await client.listTools();
+      expect(listed.tools).toHaveLength(8);
+      expect(listed.tools.every((tool) => Boolean(tool.outputSchema))).toBe(true);
+
+      const cartResult = await client.callTool({ name: "view_cart", arguments: {} });
+      expect(cartResult.isError).toBeFalsy();
+      expect(cartResult.structuredContent).toMatchObject({
+        cartId: expect.any(String),
+        userId: expect.any(String),
+      });
+
+      await client.close();
+    } finally {
+      if (previous === undefined) delete process.env.MCP_STATELESS;
+      else process.env.MCP_STATELESS = previous;
+    }
+  });
+
   it("supports full search -> menu -> cart -> preview -> place -> track -> cancel flow", async () => {
     const h = await startTestMcpServer();
     const token = await createEvalToken(h, {
