@@ -9,7 +9,9 @@
 
 The hardening branch has passed the complete GitHub Actions pipeline, including a clean PostgreSQL migration/seed run, TypeScript checks, all unit/integration tests, production builds, the evaluator-safety self-test, Chromium browser E2E and lint.
 
-Latest fully verified commit: `0fa40eb07e5e6419550e8a9ea9fa469e53d91db1`.
+Latest locally verified branch head: `e3cd7a0c2a913130aae1ab94d6dfa1260f3fe8dc`.
+
+Latest full CI run: `51627892842` (run 238), job `159579646032`. Dataset audit, evaluator safety self-test, Prisma generation, PostgreSQL migration/seed, typecheck, unit/integration tests, production builds, Chromium browser E2E and lint all passed. The remote API Preview smoke ran but its underlying request failed with HTTP 500 because the alias still points to an older deployment; it is temporarily non-blocking while Vercel deployment creation is quota-limited.
 
 The browser E2E ran the built Next.js and Fastify applications against an isolated PostgreSQL database. It verified account sign-up, profile retrieval, login, cart add/edit/remove, order preview, explicit placement, live order status updates, cancellation, and evaluation onboarding. The CI run does not call Gemini, so it does not establish live model quality.
 
