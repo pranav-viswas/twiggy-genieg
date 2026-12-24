@@ -116,7 +116,7 @@ The API defaults to `http://localhost:4000`. Next.js defaults to `http://localho
 
 ## Verification status
 
-The hardening branch has a green clean-checkout CI run at source commit `0fa40eb07e5e6419550e8a9ea9fa469e53d91db1`. The workflow verifies the official dataset checksum and audit, runs the recommendation-safety self-test, migrates and seeds an isolated PostgreSQL database, runs typecheck and unit/integration tests, builds both apps, runs Chromium browser E2E against the production builds, and lints the repository.
+The hardening branch's latest full local CI run is `51627892842` (run 238) at source commit `e3cd7a0c2a913130aae1ab94d6dfa1260f3fe8dc`. Dataset audit, evaluator self-test, PostgreSQL migration/seed, typecheck, all unit/integration tests, production builds, Chromium browser E2E and lint passed. The external smoke step still sees the old Vercel API Preview alias and returns HTTP 500; it is temporarily non-blocking until the new default-handler commit can be deployed. The workflow verifies the official dataset checksum and audit, runs the recommendation-safety self-test, migrates and seeds an isolated PostgreSQL database, runs typecheck and unit/integration tests, builds both apps, runs Chromium browser E2E against the production builds, and lints the repository.
 
 The browser E2E covers account creation/login, profile retrieval, cart edits/removal, order preview and placement, live order status updates/cancellation, and evaluator onboarding. MCP SDK tests cover stateful local sessions and stateless serverless requests.
 
