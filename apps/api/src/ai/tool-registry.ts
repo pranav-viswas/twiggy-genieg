@@ -77,6 +77,7 @@ const searchRestaurantsSchema = z
       .optional()
       .describe("Maximum estimated delivery time in minutes."),
     minRating: z.number().finite().min(0).max(5).optional().describe("Minimum restaurant rating from 0 to 5."),
+    priceBand: z.number().int().min(1).max(3).optional().describe("Exact official restaurant price band: 1 (lowest), 2 (middle), 3 (highest)."),
     vegType: z.enum(["veg", "egg", "nonveg"]).optional().describe("Only show dishes with this dataset veg_type."),
     lat: z.number().finite().min(-90).max(90).optional().describe("Optional user latitude."),
     lng: z.number().finite().min(-180).max(180).optional().describe("Optional user longitude."),
