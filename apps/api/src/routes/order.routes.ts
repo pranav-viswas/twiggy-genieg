@@ -9,20 +9,7 @@ import {
   placeOrderBodySchema,
 } from "../schemas/rest.schemas.js";
 import type { OrderService } from "../services/index.js";
-
-function isAllowedBrowserOrigin(origin: string | undefined, configuredOrigin: string): boolean {
-  if (!origin) return false;
-  if (origin === configuredOrigin) return true;
-  try {
-    const parsed = new URL(origin);
-    return (
-      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
-    );
-  } catch {
-    return false;
-  }
-}
+import { isAllowedBrowserOrigin } from "../utils/cors.js";
 
 export function registerOrderRoutes(
   app: FastifyInstance,
