@@ -53,6 +53,46 @@ class StreamingMockProvider implements LlmProvider {
   }
 }
 
+class ConsentSequenceProvider implements LlmProvider {
+  public readonly name = "consent-sequence";
+  public confirmationId = "";
+  private step = 0;
+
+  async generate(_input: LlmGenerateInput): Promise<LlmGenerateOutput> {
+    throw new Error("Unexpected non-streaming call");
+  }
+
+  async *generateStream(input: LlmGenerateInput): AsyncIterable<LlmStreamChunk> {
+    if (input.signal?.aborted) return;
+    const step = this.step++;
+    if (step === 0) {
+      yield { type: "tool_call", toolCall: { id: "preview", name: "preview_order", args: {} } };
+    } else if (step === 1) {
+      yield { type: "text_delta", delta: "The preview is ready. I have not asked you to confirm yet." };
+    } else if (step === 2 || step === 4) {
+      yield {
+        type: "tool_call",
+        toolCall: {
+          id: step === 2 ? "early-place" : "confirmed-place",
+          name: "place_order",
+          args: {
+            confirmationId: this.confirmationId,
+            idempotencyKey: step === 2 ? "early-attempt" : "confirmed-attempt",
+          },
+        },
+      };
+    } else if (step === 3) {
+      yield {
+        type: "text_delta",
+        delta: "Your order total is ₹230. Would you like me to place the order? Reply yes to confirm.",
+      };
+    } else {
+      yield { type: "text_delta", delta: "Your order has been placed successfully." };
+    }
+    yield { type: "done" };
+  }
+}
+
 function parseSseEvents(rawBody: string): ChatStreamEvent[] {
   const events: ChatStreamEvent[] = [];
   const blocks = rawBody.split("\n\n").filter((b) => b.trim().length > 0);
@@ -331,6 +371,81 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
     });
     const events2 = parseSseEvents(res2.body);
     expect(events2.some((e) => e.type === "tool_error")).toBe(true);
+  });
+
+  it("rejects a bare yes before a generated confirmation prompt, then accepts yes afterward", async () => {
+    const provider = new ConsentSequenceProvider();
+    const s = createChatServer(provider);
+    try {
+      const token = await getToken(s);
+      const headers = { authorization: `Bearer ${token}` };
+      const add = await s.app.inject({
+        method: "POST",
+        url: "/api/cart/items",
+        headers,
+        payload: { dishId: "D0001", quantity: 1 },
+      });
+      expect(add.statusCode).toBe(200);
+
+      const first = await s.app.inject({
+        method: "POST",
+        url: "/api/chat",
+        headers,
+        payload: { messages: [{ role: "user", content: "Preview my order." }] },
+      });
+      expect(first.statusCode).toBe(200);
+      const firstEvents = parseSseEvents(first.body);
+      const preview = firstEvents.find(
+        (event) => event.type === "tool_result" && event.toolName === "preview_order",
+      );
+      expect(preview?.type).toBe("tool_result");
+      if (preview?.type !== "tool_result") throw new Error("Expected order preview tool result.");
+      provider.confirmationId = String(preview.summary.confirmationId);
+      expect(provider.confirmationId).not.toBe("");
+
+      const prematureYes = await s.app.inject({
+        method: "POST",
+        url: "/api/chat",
+        headers,
+        payload: {
+          messages: [
+            { role: "user", content: "Preview my order." },
+            { role: "assistant", content: "The preview is ready. I have not asked you to confirm yet." },
+            { role: "user", content: "yes" },
+          ],
+        },
+      });
+      const prematureEvents = parseSseEvents(prematureYes.body);
+      expect(
+        prematureEvents.some(
+          (event) => event.type === "tool_error" && event.errorCode === "USER_CONFIRMATION_REQUIRED",
+        ),
+      ).toBe(true);
+      expect(s.stores.orders.size).toBe(0);
+      expect(
+        prematureEvents.some((event) => event.type === "text_delta" && /reply yes to confirm/i.test(event.delta)),
+      ).toBe(true);
+
+      const confirmedYes = await s.app.inject({
+        method: "POST",
+        url: "/api/chat",
+        headers,
+        payload: {
+          messages: [
+            { role: "user", content: "Preview my order." },
+            { role: "assistant", content: "Your order total is ₹230. Would you like me to place the order? Reply yes to confirm." },
+            { role: "user", content: "yes" },
+          ],
+        },
+      });
+      const confirmedEvents = parseSseEvents(confirmedYes.body);
+      expect(
+        confirmedEvents.some((event) => event.type === "tool_result" && event.toolName === "place_order"),
+      ).toBe(true);
+      expect(s.stores.orders.size).toBe(1);
+    } finally {
+      await s.app.close();
+    }
   });
 
   it("enforces maxIterations and surfaces provider errors safely", async () => {
