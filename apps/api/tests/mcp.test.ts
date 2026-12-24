@@ -214,6 +214,11 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
 
       const listed = await client.client.listTools();
       expect(listed.tools.map((tool) => tool.name).sort()).toEqual([...MCP_TOOL_NAMES].sort());
+      const placeOrderTool = listed.tools.find((tool) => tool.name === "place_order");
+      const placeOrderInputSchema = placeOrderTool?.inputSchema as
+        | { properties?: Record<string, unknown> }
+        | undefined;
+      expect(placeOrderInputSchema?.properties).not.toHaveProperty("deliveryAddress");
 
       const cart = parseToolPayload<{ items: unknown[]; userId: string }>(
         await client.client.callTool({ name: "view_cart", arguments: {} }),
