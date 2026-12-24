@@ -97,7 +97,7 @@ export interface OrderDto {
   }>;
 }
 
-const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set(["CONFIRMED", "PREPARING"]);
+const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set(["PLACED", "ACCEPTED", "PREPARING", "CONFIRMED"]);
 
 /** Computes deterministic simulated order status from elapsed time (never overrides CANCELLED). */
 function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date): OrderStatus {
@@ -106,7 +106,8 @@ function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date)
   if (elapsedMinutes >= 35) return "DELIVERED";
   if (elapsedMinutes >= 15) return "OUT_FOR_DELIVERY";
   if (elapsedMinutes >= 5) return "PREPARING";
-  return "CONFIRMED";
+  if (elapsedMinutes >= 1) return "ACCEPTED";
+  return "PLACED";
 }
 
 function safeTimingEqualHex(a: string, b: string): boolean {
@@ -626,7 +627,7 @@ export class OrderService {
             restaurantId: cart.restaurant.id,
             confirmationId: confirmation.id,
             idempotencyKey,
-            status: "CONFIRMED",
+            status: "PLACED",
             subtotalPaise: pricing.subtotalPaise,
             deliveryFeePaise: pricing.deliveryFeePaise,
             taxPaise: pricing.taxPaise,
@@ -643,8 +644,8 @@ export class OrderService {
             },
             events: {
               create: {
-                status: "CONFIRMED",
-                note: "Order confirmed and sent to restaurant.",
+                status: "PLACED",
+                note: "Order placed and submitted to the restaurant.",
               },
             },
           },
