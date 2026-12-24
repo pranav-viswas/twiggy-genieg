@@ -141,13 +141,6 @@ const placeOrderSchema = z
       .describe(
         "Server-issued HMAC approval token required for orders > ₹2,000. Obtained exclusively from explicit user approval.",
       ),
-    deliveryAddress: z
-      .string()
-      .trim()
-      .min(1)
-      .max(300)
-      .optional()
-      .describe("Optional delivery address."),
   })
   .strict();
 
