@@ -75,6 +75,93 @@ export function registerOrderRoutes(
   });
 
   typed.route({
+    method: "GET",
+    url: "/api/orders/:id/stream",
+    preHandler: bearerAuth,
+    schema: { params: orderIdParamsSchema },
+    handler: async (request, reply) => {
+      const auth = requireAuth(request);
+      const orderId = request.params.id;
+      // Validate ownership before hijacking the response so normal API error handling
+      // is retained for unknown or cross-user order IDs.
+      const first = await orderService.trackOrder(auth, orderId);
+      reply.hijack();
+
+      const rawRes = reply.raw;
+      rawRes.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+        "Access-Control-Allow-Origin": request.headers.origin ?? "*",
+        "Access-Control-Allow-Credentials": "true",
+      });
+      rawRes.flushHeaders?.();
+
+      let closed = false;
+      let lastStatus: string | null = null;
+      let polling = false;
+      const writeStatus = (order: Awaited<ReturnType<typeof orderService.trackOrder>>) => {
+        if (closed || rawRes.writableEnded || rawRes.destroyed) return;
+        if (order.status === lastStatus) return;
+        lastStatus = order.status;
+        rawRes.write(`event: order_status\ndata: ${JSON.stringify({
+          orderId: order.id,
+          status: order.status,
+          etaMinutes: order.etaMinutes,
+          events: order.events,
+          updatedAt: order.updatedAt,
+        })}\n\n`);
+      };
+
+      const finish = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(interval);
+        clearTimeout(maxDuration);
+        request.raw.off("close", onClose);
+        rawRes.off("close", onClose);
+        if (!rawRes.writableEnded && !rawRes.destroyed) rawRes.end();
+      };
+      const onClose = () => finish();
+
+      request.raw.once("close", onClose);
+      rawRes.once("close", onClose);
+      writeStatus(first);
+
+      if (first.status === "DELIVERED" || first.status === "CANCELLED") {
+        finish();
+        return;
+      }
+
+      const interval = setInterval(async () => {
+        if (closed || polling) return;
+        polling = true;
+        try {
+          const current = await orderService.trackOrder(auth, orderId);
+          writeStatus(current);
+          if (current.status === "DELIVERED" || current.status === "CANCELLED") finish();
+        } catch {
+          if (!closed && !rawRes.writableEnded && !rawRes.destroyed) {
+            rawRes.write(`event: tracking_error\ndata: ${JSON.stringify({
+              code: "TRACKING_UNAVAILABLE",
+              message: "Live tracking temporarily disconnected. Reconnect to refresh the order.",
+            })}\n\n`);
+          }
+          finish();
+        } finally {
+          polling = false;
+        }
+      }, 3_000);
+
+      // Stay below the Vercel Function maximum duration and let clients reconnect.
+      const maxDuration = setTimeout(finish, 270_000);
+      interval.unref?.();
+      maxDuration.unref?.();
+    },
+  });
+
+  typed.route({
     method: "POST",
     url: "/api/orders/:id/cancel",
     preHandler: bearerAuth,
