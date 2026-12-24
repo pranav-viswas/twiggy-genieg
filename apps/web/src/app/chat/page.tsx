@@ -126,7 +126,7 @@ export default function ChatWorkspacePage() {
           message.id === messageId ? { ...message, content } : message,
         );
       });
-    }).catch((err) => {
+    }).catch(() => {
       if (controller.signal.aborted) return;
       setMessages((prev) => {
         const messageId = `live-order-${orderId}`;
