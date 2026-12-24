@@ -46,7 +46,8 @@ See `docs/REQUIREMENTS_TRACEABILITY.md` for the requirement-by-requirement evide
 - Vercel web stable domain: `https://twiggy-genie-olive-omega.vercel.app`.
 - Vercel API stable domain: `https://twiggy-genie-api-sigma.vercel.app`.
 - Vercel preview API domain: `https://twiggy-genie-api-preview.vercel.app`, linked to `agent/competition-hardening`.
-- The Vercel account has reached its reported free-tier deployment API quota (more than 100 deployments in the current daily window). New deployments are blocked until that quota resets. Existing older READY previews are not the latest verified commit and must not be described as the final working deployment.
+- Vercel's current API Preview alias points to older commit `0fa40eb…`. The public smoke test discovered that this deployment returns HTTP 500 because its bundled `src/server.js` has no Vercel-compatible default Node handler. The hardening branch now exports a cached Fastify `IncomingMessage`/`ServerResponse` handler and has a CI export test; that fix is not yet deployed.
+- Vercel earlier reported its free-tier deployment API quota exceeded (>100 daily deployments, 24-hour retry). New deployments may remain blocked until the quota resets. Existing READY previews are not the latest verified commit and must not be described as the final working deployment.
 - No `GEMINI_API_KEY` is currently present in the API project's Vercel environment-variable inventory. Live chat and M6 evaluation therefore remain blocked.
 
 ## Required release gates
