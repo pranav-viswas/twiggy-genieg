@@ -289,7 +289,6 @@ export function buildToolRegistry(): ReadonlyMap<string, RegisteredTool> {
           confirmationId: args.confirmationId,
           idempotencyKey: args.idempotencyKey,
           highValueApprovalToken: serverApprovedToken ?? args.highValueApprovalToken,
-          deliveryAddress: args.deliveryAddress,
         });
       },
     ),
