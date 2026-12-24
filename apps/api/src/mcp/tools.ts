@@ -375,6 +375,8 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           .boolean()
           .optional()
           .describe("If true, clears items from a previous restaurant before adding."),
+        setQuantity: z.boolean().optional().describe("Set total line quantity exactly (e.g. 'make it two')."),
+        remove: z.boolean().optional().describe("Remove this dish from the cart."),
       },
       outputSchema: cartOutputSchema,
     },
@@ -384,6 +386,8 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           dishId: args.dishId,
           quantity: args.quantity,
           replaceCart: args.replaceCart,
+          setQuantity: args.setQuantity,
+          remove: args.remove,
         });
         return okResult(result);
       } catch (err) {
