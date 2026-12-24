@@ -65,7 +65,6 @@ export interface PlaceOrderInput {
    * Note: a plain `highValueApproved: true` boolean is deliberately NOT accepted.
    */
   highValueApprovalToken?: string;
-  deliveryAddress?: string;
 }
 
 export interface OrderDto {
@@ -761,7 +760,8 @@ export class OrderService {
             taxPaise: pricing.taxPaise,
             totalPaise: pricing.totalPaise,
             etaMinutes: confirmation.etaMinutes,
-            deliveryAddress: input.deliveryAddress ?? auth.profile.address ?? null,
+            // Delivery address is trusted profile data; never accept an LLM/MCP override.
+            deliveryAddress: auth.profile.address ?? null,
             items: {
               create: cart.items.map((i) => ({
                 dishId: i.dish.id,
