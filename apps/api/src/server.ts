@@ -57,7 +57,10 @@ export function buildServer(options: BuildServerOptions) {
       }
       callback(null, false);
     },
+    methods: ["GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Authorization", "Content-Type", "Accept"],
     credentials: true,
+    maxAge: 600,
   });
 
   registerErrorHandler(app);
