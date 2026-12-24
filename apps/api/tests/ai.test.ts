@@ -4,6 +4,7 @@ import {
   GeminiProvider,
   LlmProviderError,
   toGeminiContents,
+  buildToolRegistry,
   type GeminiClientLike,
   type LlmGenerateInput,
   type LlmGenerateOutput,
@@ -564,3 +565,43 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect("id" in (contents[2]!.parts![0]!.functionResponse ?? {})).toBe(false);
   });
 });
+  it("requires a separate explicit user confirmation before the web Genie can place an order", async () => {
+    const env = createTestEnv();
+    const created = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(created.token);
+
+    await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await env.orderService.previewOrder(auth);
+    expect(await env.orderService.getLatestPendingConfirmationId(auth)).toBe(preview.confirmationId);
+
+    const registry = buildToolRegistry();
+    const placeOrder = registry.get("place_order")!;
+    const args = {
+      confirmationId: preview.confirmationId,
+      idempotencyKey: "web-explicit-confirmation",
+    };
+    const deps = {
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+      requireExplicitUserConfirmation: true,
+    };
+
+    await expect(placeOrder.execute(auth, args, deps)).rejects.toMatchObject({
+      code: "USER_CONFIRMATION_REQUIRED",
+    });
+
+    // The server resolves the exact confirmation only after a separate affirmative turn.
+    const confirmedId = await env.orderService.getLatestPendingConfirmationId(auth);
+    expect(confirmedId).toBe(preview.confirmationId);
+    const placed = await placeOrder.execute(auth, args, {
+      ...deps,
+      confirmedOrderConfirmationId: confirmedId!,
+    }) as { order: { status: string } };
+    expect(placed.order.status).toBe("PLACED");
+  });
+
