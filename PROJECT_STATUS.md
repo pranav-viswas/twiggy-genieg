@@ -9,11 +9,11 @@
 
 The hardening branch has passed the complete GitHub Actions pipeline, including a clean PostgreSQL migration/seed run, TypeScript checks, all unit/integration tests, production builds, the evaluator-safety self-test, Chromium browser E2E and lint.
 
-Latest locally verified branch head: `77bcb5fec7c6e94505b663b8f0f8a03a920d2b0c`.
+Latest locally verified branch head: `24eb50ab2909702c380836d798d122d94bf84394`.
 
-Latest full CI run: `51628380150` (run 244), job `159581318138`, source commit `77bcb5fec7c6e94505b663b8f0f8a03a920d2b0c`. Dataset audit, evaluator safety self-test, Prisma generation, PostgreSQL migration/seed, typecheck, unit/integration tests, production builds, Chromium browser E2E and lint all passed. The Vercel-handler export is covered by an API test and the serverless startup path is disabled when `VERCEL=1`. The remote API Preview smoke ran but its underlying request still failed with HTTP 500 because the alias points to an older deployment; it is temporarily non-blocking while Vercel deployment creation is quota-limited.
+Latest full CI run: `51628380150` (run 244), job `159581318138`, source commit `77bcb5fec7c6e94505b663b8f0f8a03a920d2b0c`. Dataset audit, evaluator safety self-test, Prisma generation, PostgreSQL migration/seed, typecheck, unit/integration tests, production builds, Chromium browser E2E and lint all passed. The Vercel-handler export is covered by an API test and the serverless startup path is disabled when `VERCEL=1`. The external API Preview smoke was skipped on this pull-request run; the push run continues to use a non-blocking smoke against the stale Preview alias. Vercel still needs a fresh deployment of the current handler before public health/MCP can be marked verified.
 
-The browser E2E ran the built Next.js and Fastify applications against an isolated PostgreSQL database. It verified account sign-up, profile retrieval, login, cart add/edit/remove, order preview, explicit placement, live order status updates, cancellation, and evaluation onboarding. The CI run does not call Gemini, so it does not establish live model quality.
+The browser E2E ran the built Next.js and Fastify applications against an isolated PostgreSQL database. It verified account sign-up, opt-in geolocation, profile retrieval, login, cart add/edit/remove, order preview, explicit placement, live order status updates, cancellation, and evaluation onboarding. API-agent tests also verify that a high-value order fails after a bare yes, then succeeds only after the explicit cart approval action has stored a hash-bound HMAC and the user sends a separate second yes. The CI run does not call Gemini, so it does not establish live model quality.
 
 ## Phase status
 
