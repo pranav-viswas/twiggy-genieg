@@ -75,6 +75,9 @@ jobs:
       - name: Generate Prisma client
         run: pnpm db:generate
 
+      - name: Build shared package for DB scripts
+        run: pnpm --filter @twiggy/shared build
+
       - name: Apply migrations and seed isolated CI database
         run: |
           pnpm db:migrate:deploy
