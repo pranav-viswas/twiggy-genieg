@@ -50,6 +50,12 @@ export interface GeminiClientLike {
       text?: string;
       functionCalls?: FunctionCall[];
       candidates?: Array<{ finishReason?: string }>;
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        thoughtsTokenCount?: number;
+        cachedContentTokenCount?: number;
+      };
     }>;
     generateContentStream?(params: {
       model: string;
