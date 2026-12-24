@@ -9,9 +9,9 @@
 
 The hardening branch has passed the complete GitHub Actions pipeline, including a clean PostgreSQL migration/seed run, TypeScript checks, all unit/integration tests, production builds, the evaluator-safety self-test, Chromium browser E2E and lint.
 
-Latest locally verified branch head: `e3cd7a0c2a913130aae1ab94d6dfa1260f3fe8dc`.
+Latest locally verified branch head: `77bcb5fec7c6e94505b663b8f0f8a03a920d2b0c`.
 
-Latest full CI run: `51627892842` (run 238), job `159579646032`. Dataset audit, evaluator safety self-test, Prisma generation, PostgreSQL migration/seed, typecheck, unit/integration tests, production builds, Chromium browser E2E and lint all passed. The remote API Preview smoke ran but its underlying request failed with HTTP 500 because the alias still points to an older deployment; it is temporarily non-blocking while Vercel deployment creation is quota-limited.
+Latest full CI run: `51628380150` (run 244), job `159581318138`, source commit `77bcb5fec7c6e94505b663b8f0f8a03a920d2b0c`. Dataset audit, evaluator safety self-test, Prisma generation, PostgreSQL migration/seed, typecheck, unit/integration tests, production builds, Chromium browser E2E and lint all passed. The Vercel-handler export is covered by an API test and the serverless startup path is disabled when `VERCEL=1`. The remote API Preview smoke ran but its underlying request still failed with HTTP 500 because the alias points to an older deployment; it is temporarily non-blocking while Vercel deployment creation is quota-limited.
 
 The browser E2E ran the built Next.js and Fastify applications against an isolated PostgreSQL database. It verified account sign-up, profile retrieval, login, cart add/edit/remove, order preview, explicit placement, live order status updates, cancellation, and evaluation onboarding. The CI run does not call Gemini, so it does not establish live model quality.
 
