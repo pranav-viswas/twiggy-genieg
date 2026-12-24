@@ -208,9 +208,7 @@ export class AuthService {
     const expiresAt = new Date(this.clock().getTime() + this.defaultTokenTtlHours * 60 * 60 * 1000);
     const budgetPaise = input.budget !== undefined ? rupeesToPaise(input.budget) : null;
 
-    let created: any;
-    try {
-      created = await this.db.$transaction(async (tx) =>
+    const created = await this.db.$transaction(async (tx) =>
         tx.user.create({
           data: {
             email,
@@ -239,14 +237,13 @@ export class AuthService {
           },
           include: { profile: true },
         }),
-      );
-    } catch (err) {
-      const racedUser = await this.db.user.findUnique({ where: { email } }).catch(() => null);
-      if (racedUser) {
-        throw new DomainError("CONFLICT", "An account with this email already exists.", 409);
-      }
-      throw err;
-    }
+      ).catch(async (err: unknown) => {
+        const racedUser = await this.db.user.findUnique({ where: { email } }).catch(() => null);
+        if (racedUser) {
+          throw new DomainError("CONFLICT", "An account with this email already exists.", 409);
+        }
+        throw err;
+      });
 
     if (!created.profile) {
       throw new DomainError("CONFLICT", "Failed to create the account profile.", 500);
