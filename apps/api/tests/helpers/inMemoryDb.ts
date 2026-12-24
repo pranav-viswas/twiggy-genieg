@@ -478,6 +478,31 @@ export function createInMemoryDb(seed?: {
         confirmations.set(row.id, row);
         return { ...row };
       },
+      async findMany(args: {
+        where: {
+          userId?: string;
+          consumedAt?: null;
+          invalidatedAt?: null;
+          expiresAt?: { gt: Date };
+        };
+        orderBy?: { createdAt: "asc" | "desc" };
+        take?: number;
+      }) {
+        let rows = [...confirmations.values()].filter((row) => {
+          if (args.where.userId && row.userId !== args.where.userId) return false;
+          if (args.where.consumedAt === null && row.consumedAt !== null) return false;
+          if (args.where.invalidatedAt === null && row.invalidatedAt !== null) return false;
+          if (args.where.expiresAt?.gt && row.expiresAt.getTime() <= args.where.expiresAt.gt.getTime()) {
+            return false;
+          }
+          return true;
+        });
+        rows.sort((a, b) => args.orderBy?.createdAt === "asc"
+          ? a.createdAt.getTime() - b.createdAt.getTime()
+          : b.createdAt.getTime() - a.createdAt.getTime());
+        if (args.take !== undefined) rows = rows.slice(0, args.take);
+        return rows.map((row) => ({ ...row }));
+      },
       async findFirst(args: { where: { id: string; userId: string } }) {
         const row = confirmations.get(args.where.id);
         if (!row || row.userId !== args.where.userId) return null;
