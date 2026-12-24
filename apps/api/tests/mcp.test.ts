@@ -192,6 +192,54 @@ function parseToolPayload<T>(result: Awaited<ReturnType<Client["callTool"]>>): T
 }
 
 describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
+
+  it("serves stateless Streamable HTTP requests for the Vercel MCP deployment", async () => {
+    const previous = process.env.MCP_STATELESS;
+    process.env.MCP_STATELESS = "true";
+    let h: TestHarness | undefined;
+    let client: Awaited<ReturnType<typeof connectMcpClient>> | undefined;
+    try {
+      h = await startTestMcpServer();
+      const token = await createEvalToken(h, {
+        diet: "veg",
+        allergens: ["peanut"],
+        city: "Bengaluru",
+        budget: 500,
+      });
+      client = await connectMcpClient(h.mcpUrl, token);
+
+      // The Vercel mode is intentionally sessionless: each POST gets a fresh
+      // transport/server instance, while ownership and cart state live in PostgreSQL.
+      expect(client.transport.sessionId ?? null).toBeNull();
+
+      const listed = await client.client.listTools();
+      expect(listed.tools.map((tool) => tool.name).sort()).toEqual([...MCP_TOOL_NAMES].sort());
+
+      const cart = parseToolPayload<{ items: unknown[]; userId: string }>(
+        await client.client.callTool({ name: "view_cart", arguments: {} }),
+      );
+      expect(cart.items).toHaveLength(0);
+      expect(cart.userId).toBeTruthy();
+
+      const menu = await client.client.callTool({
+        name: "get_menu",
+        arguments: { restaurantId: "R001" },
+      });
+      expect(menu.isError).toBeFalsy();
+      expect(parseToolPayload<{ restaurant: { id: string } }>(menu).restaurant.id).toBe("R001");
+
+      // GET and DELETE are intentionally unsupported for stateless Vercel transports.
+      const tokenHeader = { authorization: `Bearer ${token}` };
+      const get = await fetch(h.mcpUrl, { headers: tokenHeader });
+      expect(get.status).toBe(405);
+    } finally {
+      await client?.client.close().catch(() => undefined);
+      await h?.close();
+      if (previous === undefined) delete process.env.MCP_STATELESS;
+      else process.env.MCP_STATELESS = previous;
+    }
+  });
+
   it("rejects missing, invalid, expired, and revoked Bearer tokens on /mcp", async () => {
     const h = await startTestMcpServer();
     const initPayload = {
