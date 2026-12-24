@@ -81,8 +81,7 @@ export const placeOrderBodySchema = z.object({
   confirmationId: z.string().trim().min(1).max(128),
   idempotencyKey: z.string().trim().min(1).max(128),
   highValueApprovalToken: z.string().trim().min(1).max(256).optional(),
-  deliveryAddress: z.string().trim().min(1).max(300).optional(),
-});
+}).strict();
 
 export const orderIdParamsSchema = z.object({
   id: z.string().trim().min(1).max(128),
