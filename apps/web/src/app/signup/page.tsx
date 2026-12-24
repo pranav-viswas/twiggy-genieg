@@ -30,6 +30,8 @@ export default function SignupPage() {
   const [city, setCity] = useState<SupportedCity>("Bengaluru");
   const [allergens, setAllergens] = useState<string[]>([]);
   const [budget, setBudget] = useState("500");
+  const [coordinates, setCoordinates] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationStatus, setLocationStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,6 +39,40 @@ export default function SignupPage() {
     setAllergens((current) => current.includes(value)
       ? current.filter((item) => item !== value)
       : [...current, value]);
+
+  const captureLocation = () => {
+    if (!("geolocation" in navigator)) {
+      setLocationStatus("This browser does not provide location access. You can still sign up.");
+      return;
+    }
+
+    setLocationStatus("Waiting for your location permission…");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setCoordinates({
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        });
+        setLocationStatus("Location saved for ETA calculation. Your typed address remains the delivery address.");
+      },
+      (locationError) => {
+        setCoordinates(null);
+        const message =
+          locationError.code === locationError.PERMISSION_DENIED
+            ? "Location permission was denied. You can continue with city-based ETA."
+            : locationError.code === locationError.TIMEOUT
+              ? "Location request timed out. You can try again or continue without it."
+              : "Location is unavailable. You can continue with city-based ETA.";
+        setLocationStatus(message);
+      },
+      { enableHighAccuracy: false, timeout: 12_000, maximumAge: 60_000 },
+    );
+  };
+
+  const clearLocation = () => {
+    setCoordinates(null);
+    setLocationStatus("Location removed. ETA will use the deterministic city-center simulation.");
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -56,6 +92,7 @@ export default function SignupPage() {
         diet,
         city,
         allergens,
+        ...(coordinates ? { lat: coordinates.lat, lng: coordinates.lng } : {}),
         ...(amount !== undefined ? { budget: amount } : {}),
       });
       saveSession(session);
@@ -101,6 +138,22 @@ export default function SignupPage() {
             <span className="field-label">Delivery address</span>
             <textarea className="textarea" rows={2} autoComplete="street-address" required minLength={5} maxLength={300} placeholder="Flat / house, street, area, landmark" value={address} onChange={(e) => setAddress(e.target.value)} />
           </label>
+
+          <div className="field" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "0.55rem" }}>
+            <span className="field-label">Delivery ETA location (optional)</span>
+            <p className="field-hint">Use your current location to improve ETA estimates. Permission is requested only when you press this button. It does not replace your typed delivery address.</p>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.6rem" }}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={captureLocation} disabled={busy}>
+                Use my current location
+              </button>
+              {coordinates ? (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={clearLocation} disabled={busy}>
+                  Remove location
+                </button>
+              ) : null}
+            </div>
+            {locationStatus ? <span className="field-hint" role="status">{locationStatus}</span> : null}
+          </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem" }}>
             <label className="field">
