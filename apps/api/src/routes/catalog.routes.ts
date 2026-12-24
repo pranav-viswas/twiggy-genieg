@@ -44,6 +44,7 @@ export function registerCatalogRoutes(
         maxBudgetRupees: q.maxBudgetRupees,
         maxEtaMinutes: q.maxEtaMinutes,
         minRating: q.minRating,
+        priceBand: q.priceBand,
         vegType: q.vegType,
         userCoords: parseOptionalCoords(q.lat, q.lng),
       });
