@@ -603,5 +603,17 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
       confirmedOrderConfirmationId: confirmedId!,
     }) as { order: { status: string } };
     expect(placed.order.status).toBe("PLACED");
+
+    const memory = await env.orderService.getPreferenceMemory(auth);
+    expect(memory.previousOrders).toBe(1);
+    expect(memory.frequentDishes).toContainEqual({
+      name: "Idli Sambar",
+      orders: 1,
+      quantity: 1,
+    });
+    expect(memory.recentOrders[0]?.items).toContainEqual({
+      name: "Idli Sambar",
+      quantity: 1,
+    });
   });
 
