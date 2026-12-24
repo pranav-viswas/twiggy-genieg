@@ -350,13 +350,22 @@ export function createInMemoryDb(seed?: {
       },
     },
     restaurant: {
-      async findMany(args: { where?: { city?: string; cuisine?: string; isOpen?: boolean; rating?: { gte?: number } } }) {
+      async findMany(args: {
+        where?: {
+          city?: string;
+          cuisine?: string;
+          isOpen?: boolean;
+          rating?: { gte?: number };
+          priceBand?: number;
+        };
+      }) {
         return [...restaurants.values()]
           .filter((r) => {
             if (args.where?.city && r.city !== args.where.city) return false;
             if (args.where?.cuisine && r.cuisine !== args.where.cuisine) return false;
             if (args.where?.isOpen !== undefined && r.isOpen !== args.where.isOpen) return false;
             if (args.where?.rating?.gte !== undefined && r.rating < args.where.rating.gte) return false;
+            if (args.where?.priceBand !== undefined && r.priceBand !== args.where.priceBand) return false;
             return true;
           })
           .sort((a, b) => b.rating - a.rating || a.id.localeCompare(b.id))
