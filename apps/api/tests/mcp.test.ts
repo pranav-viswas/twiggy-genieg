@@ -55,6 +55,7 @@ async function startTestMcpServer(): Promise<TestHarness> {
         lng: 77.5946,
         isOpen: true,
         rating: 4.7,
+        priceBand: 1,
       },
       {
         id: "R007",
@@ -232,6 +233,16 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
       });
       expect(menu.isError).toBeFalsy();
       expect(parseToolPayload<{ restaurant: { id: string } }>(menu).restaurant.id).toBe("R001");
+
+      // The MCP search contract exposes and applies the official price-band filter.
+      const lowBandSearch = await client.client.callTool({
+        name: "search_restaurants",
+        arguments: { priceBand: 1 },
+      });
+      expect(lowBandSearch.isError).toBeFalsy();
+      const lowBandPayload = parseToolPayload<{ restaurants: Array<{ id: string; priceBand: number }> }>(lowBandSearch);
+      expect(lowBandPayload.restaurants.length).toBeGreaterThan(0);
+      expect(lowBandPayload.restaurants.every((restaurant) => restaurant.priceBand === 1)).toBe(true);
 
       // GET and DELETE are intentionally unsupported for stateless Vercel transports.
       const tokenHeader = { authorization: `Bearer ${token}` };
