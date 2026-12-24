@@ -112,6 +112,16 @@ pnpm dev:web
 
 The API defaults to `http://localhost:4000`. Next.js defaults to `http://localhost:3000` and may choose another free port if 3000 is occupied.
 
+## Verification status
+
+The hardening branch has a green clean-checkout CI run at source commit `0fa40eb07e5e6419550e8a9ea9fa469e53d91db1`. The workflow verifies the official dataset checksum and audit, runs the recommendation-safety self-test, migrates and seeds an isolated PostgreSQL database, runs typecheck and unit/integration tests, builds both apps, runs Chromium browser E2E against the production builds, and lints the repository.
+
+The browser E2E covers account creation/login, profile retrieval, cart edits/removal, order preview and placement, live order status updates/cancellation, and evaluator onboarding. MCP SDK tests cover stateful local sessions and stateless serverless requests.
+
+**Live Gemini evaluation has not yet been recorded.** Run `pnpm eval:intents --count 25` (minimum) or `pnpm eval:intents --all` after configuring a valid `GEMINI_API_KEY` on the API server. CI does not invent or substitute live model scores.
+
+The hardening branch and draft PR #1 remain separate from `main`. The current Vercel account has temporarily reached its daily free-tier deployment API limit; the latest commit is not yet confirmed as a public Preview deployment. See `PROJECT_STATUS.md` for the exact release gates.
+
 ## API and MCP contracts
 
 ### Evaluation token
@@ -178,7 +188,7 @@ Run the complete dataset:
 pnpm eval:intents --all
 ```
 
-The evaluator creates a new test user per intent, calls the real streaming chat route, counts tool calls and latency, checks the authoritative cart for policy violations, records model-reported token usage, estimates Gemini cost at the Standard list rates applicable on the run date, and writes:
+First run the evaluator's deterministic safety self-test with `pnpm eval:test`. The evaluator creates a new test user per intent, calls the real streaming chat route, checks cart contents and dish names recommended in the assistant's reply against the official dataset (including diet, Jain and allergen rules), counts tool calls and latency, records model-reported token usage, estimates Gemini cost at the Standard list rates applicable on the run date, and writes:
 
 - `docs/EVAL_RESULTS.md`
 - `docs/eval-results.json`
