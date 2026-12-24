@@ -27,7 +27,7 @@ Exit evidence: clean CI migrates and seeds an isolated PostgreSQL service, check
 
 Deliverables:
 - Auth/evaluation-token endpoints, catalogue, menus, cart and orders.
-- Rating, cuisine, dish-type, spice, budget and ETA filtering.
+- Rating, cuisine, official restaurant price band (1–3), dish-type, spice, budget and ETA filtering, exposed in REST, MCP and the Discovery panel.
 - User isolation, unknown-allergen fail-safe, closed-restaurant block.
 - Integer-paise totals, ₹30 delivery, cart-version confirmations, idempotent placement and >₹2,000 HMAC approval.
 - Required simulated order status lifecycle.
