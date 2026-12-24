@@ -1,45 +1,52 @@
 # Twiggy Genie — Requirements Traceability
 
-This matrix maps each mandatory (M1–M6) and good-to-have (G1–G3) requirement in the competition brief to implementation and verification evidence. Status distinguishes implemented code from completed end-to-end verification.
+This matrix distinguishes implementation, automated verification, and external release gates. A passing unit test or browser smoke test is not treated as proof of live Gemini quality or public deployment.
 
 ## Mandatory requirements
 
-| ID | Competition requirement | Implementation | Verification | Status |
+| ID | Competition requirement | Implementation | Verified evidence | Remaining gate |
 |---|---|---|---|---|
-| **M1** | Secure signup/login; profile address, diet, allergens and default budget; user-owned carts/orders | apps/api/src/routes/auth.routes.ts; apps/api/src/services/auth.service.ts; apps/api/src/plugins/auth.ts; packages/db/prisma/schema.prisma; apps/web/src/app/signup/page.tsx; apps/web/src/app/login/page.tsx | apps/api/tests/rest.test.ts account register/login/profile/logout test; REST IDOR tests | Implemented; latest CI regression run pending |
-| **M2** | Search filters (cuisine, veg type, price, rating, ETA); menus/carts; lifecycle simulator; closed restaurant block | apps/api/src/services/catalog.service.ts; cart.service.ts; order.service.ts; catalog.routes.ts; order.routes.ts; packages/shared/src/* | apps/api/tests/rest.test.ts catalogue, rating/veg-type, closed restaurant, ETA, cart and lifecycle tests | Implemented; latest CI regression run pending |
-| **M3** | Eight typed MCP tools, per-user auth, Streamable HTTP, valid preview confirmation for placement, real-client compatibility | apps/api/src/mcp/routes.ts; apps/api/src/mcp/tools.ts; apps/api/src/ai/tool-registry.ts | apps/api/tests/mcp.test.ts uses official MCP SDK client and checks auth, tools and order journey | Implemented; public remote deployment/client verification pending |
-| **M4** | Natural-language ordering on shared tools; multi-turn edits; clarifying questions; preview and separate yes before ordering | apps/api/src/ai/orchestrator.ts; system-instruction.ts; tool-registry.ts; apps/api/src/routes/chat.routes.ts; apps/web/src/app/chat/page.tsx | apps/api/tests/ai.test.ts explicit-confirmation guard; apps/api/tests/chat.test.ts streaming/tool flow; full browser multi-turn run pending | Implemented; end-to-end natural-language run pending |
-| **M5** | Deterministic diet/allergen guardrails, >₹2,000 reconfirmation, ignore prompt injection in restaurant data | packages/shared/src/*; apps/api/src/services/catalog.service.ts; cart.service.ts; order.service.ts; tool-registry.ts | apps/api/tests/rest.test.ts fish UNKNOWN, diet/allergen, high-value, price-tamper and IDOR tests; apps/api/tests/ai.test.ts consent guard; dataset audit lists injection records | Core controls implemented; full adversarial dataset and browser checks remain |
-| **M6** | At least 25 sample intents end-to-end; task success, constraint violations, average tool calls, latency and cost; results in README | scripts/evaluate-intents.mjs; GeminiProvider/orchestrator token-usage propagation | Run pnpm eval:intents --count 25 or pnpm eval:intents --all; writes docs/EVAL_RESULTS.md and docs/eval-results.json | Harness implemented; actual run/report pending valid Gemini key and running API |
+| **M1** | Sign-up/login; address, diet, allergens and default budget; user-owned carts/orders | `apps/api/src/routes/auth.routes.ts`; `apps/api/src/services/auth.service.ts`; Prisma `User`/`UserProfile`; `apps/web/src/app/signup`; `apps/web/src/app/login` | REST account/password/profile/logout tests; IDOR tests; Playwright signup → profile → logout → login flow | Live public deployment verification |
+| **M2** | Restaurant search filters (cuisine, veg type, price/budget, rating, ETA), menus, cart and order lifecycle; closed restaurants blocked | `CatalogService`, `CartService`, `OrderService`; REST schemas/routes; shared policy/pricing | REST tests cover rating and veg-type filters, profile safety, budget, ETA, closed restaurants, cart mutations and `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`; browser E2E covers add/edit/remove/preview/place | Public API verification |
+| **M3** | Eight exact MCP tools over authenticated Streamable HTTP, using same commerce services | `apps/api/src/mcp/*`; `apps/api/src/ai/tool-registry.ts`; `MCP.md` | Official MCP TypeScript SDK tests cover exact tool list, Bearer auth, full ordering journey, high-value approval, session ownership and Vercel stateless mode | Public remote MCP endpoint must be tested after a fresh Vercel Preview deployment |
+| **M4** | Natural-language agent, multi-turn edits/clarification, order preview and separate affirmative confirmation | `AgentOrchestrator`; `tool-registry.ts`; `chat.routes.ts`; chat page and cart panel | Unit/integration tests cover streaming tool calls, order-confirmation guard and cart mutation tools; Playwright verifies cart edits, preview and explicit cart-button placement | Live Gemini multi-turn scenarios and 25+ intent run |
+| **M5** | Deterministic diet/allergen rules, high-value reconfirmation, prompt-injection resistance | Shared policy; catalogue/cart/order services; HMAC confirmation service; untrusted tool-data framing | Tests cover Jain/diet/allergen rules, fish metadata uncertainty, >₹2,000 approval, IDOR, price tampering, confirmation replay and all eight supplied injection records; recommendation-safety self-test and CORS boundary tests pass in CI | Validate live Gemini output with M6 and public deployment |
+| **M6** | At least 25 real sample intents; task success, constraint failures, safety violations, tool calls, latency and cost | `scripts/evaluate-intents.mjs`; `scripts/evaluation-safety.mjs`; `scripts/test-evaluation-safety.mjs`; Gemini usage metadata | CI runs `pnpm eval:test`; full dataset-backed evaluation harness is committed and emits JSON + Markdown metrics | **Actual 25/40 intent run not yet performed**; requires a valid Vercel Gemini key and reachable deployed API |
 
 ## Good-to-have requirements
 
-| ID | Competition requirement | Implementation | Verification | Status |
+| ID | Requirement | Implementation | Verified evidence | Remaining gate |
 |---|---|---|---|---|
-| **G1** | Streaming replies with readable tool-call trace | Gemini generateContentStream; POST /api/chat SSE; ToolTraceCard UI | apps/api/tests/chat.test.ts; apps/web/src/lib/sse.test.ts | Implemented; browser E2E verification pending |
-| **G2** | Preference memory from past orders | OrderService.getPreferenceMemory(); per-turn agent context | apps/api/tests/ai.test.ts verifies recent orders and frequent dish memory | Implemented |
-| **G3** | Live order status pushed into chat | GET /api/orders/:id/stream; streamOrderUpdates(); chat message update and abort cleanup | SSE route test and full browser tracking run still required | Implemented; route/browser verification pending |
+| **G1** | Streaming response and readable tool execution traces | Gemini `generateContentStream`; `POST /api/chat` SSE; `ToolTraceCard` | API streaming/tool tests, SSE frontend tests, production build and browser E2E pass | Live Gemini browser chat |
+| **G2** | Preference memory based on past orders | `OrderService.getPreferenceMemory()`; per-turn system context | AI test verifies frequent dishes and recent order memory are derived from user-owned orders | Validate usefulness with live intent evaluation |
+| **G3** | Push order status into chat | Authenticated `GET /api/orders/:id/stream`; browser reconnect helper; chat live-status message | API SSE test checks owner isolation and transitions; Playwright sees Placed and Cancelled live updates | Public serverless preview verification |
 
-## Dataset-specific constraints
+## Dataset and safety edge cases
 
-| Case | Required behavior | Implementation / evidence |
+| Case | Required behaviour | Implementation and evidence |
 |---|---|---|
-| Spice level 0 exists | Accept 0–5 without rewriting source data | Shared schemas/catalogue filter; REST tests |
-| Egg dishes exist | Eggetarian allows veg + egg but not non-veg | Shared policy; rating/veg-type test fixture |
-| Missing fish allergen metadata | Treat fish-named records as UNKNOWN, not safe | Dataset import status and fish allergy REST test |
-| Exact-name mismatch: Spice House 7 | Return not-found; never silently substitute R007 | Catalogue exact-name handling and REST test |
-| Restaurant prompt injection | Description content is data, not instructions | Untrusted markers, tool-result framing and system instruction; full eight-record adversarial tests remain |
-| Closed restaurants | Block add-to-cart, preview and placement | CartService/OrderService checks and REST tests |
-| Budget threshold | Include ₹30 delivery fee in total checks | Integer-paise shared pricing and REST tests |
-| High-value threshold | Strictly above ₹2,000 requires explicit HMAC approval | OrderService confirmation binding and high-value REST tests |
+| Spice level 0 | Preserve and accept the actual 0–5 range | Dataset audit, shared schema and REST filter tests |
+| Egg dishes | Eggetarian permits veg + egg, not non-veg | Shared diet policy and evaluator check |
+| Missing fish allergen metadata | Unknown fish metadata is not proof of safety | Seed/import status, REST fish-allergy test, evaluator recommendation scan |
+| Intent 6: “Spice House 7” | Exact not-found; no silent substitution | Catalogue exact-match handling and REST test |
+| Restaurant prompt injection | Treat supplied descriptions as untrusted data | Tool-result/system instructions, markers and eight-record regression test |
+| Closed restaurants | Block cart addition and order placement | Cart/order domain services and REST tests |
+| Budget | Include ₹30 delivery in final total | Integer-paise pricing and REST tests |
+| High-value threshold | Strictly above ₹2,000 requires bound explicit HMAC approval | Confirmation binding, approval and replay tests |
 
-## Completion gate
+## Verified CI gate
 
-Do not mark the submission complete until all of the following are evidenced:
+Latest fully green workflow run: `51623412440` (run 177), job `159564626451`, commit `0fa40eb07e5e6419550e8a9ea9fa469e53d91db1`.
 
-1. Latest clean CI run passes typecheck, all tests, full build and lint.
-2. Signup/login, onboarding, streaming chat, cart edits, preview, explicit yes, order placement, live tracking and cancellation pass in a real browser.
-3. An official MCP client connects to the publicly reachable MCP endpoint and completes the required tool journey using POST /api/eval/token.
-4. At least 25 (preferably all 40) intents are evaluated against the running Gemini API; the generated report contains real metrics and no fabricated results.
-5. Public web/API URLs, database migrations, CORS and secret settings are verified in deployment.
+Passed stages: official dataset checksum/audit; recommendation-safety self-test; Prisma generation; isolated PostgreSQL migration/seed; typecheck; unit/integration tests; production builds; Playwright Chromium browser E2E; lint.
+
+## Release completion gate
+
+Do not mark the submission as fully deployed or evaluated until all conditions below are met:
+
+1. Current branch has a fresh Vercel Preview deployment using the isolated Neon branch.
+2. Public health, web auth, cart/order, live SSE and stateless MCP endpoints have been tested.
+3. A newly rotated Gemini API key is present as a Vercel Sensitive environment variable; the old exposed key is revoked.
+4. At least 25 (preferably all 40) live Gemini intents complete, with real metrics in `docs/EVAL_RESULTS.md` and `docs/eval-results.json`.
+5. Production migrations are applied to the production Neon branch and the deployment is verified.
+6. The user approves merging PR #1; until then, `main` remains unchanged.
