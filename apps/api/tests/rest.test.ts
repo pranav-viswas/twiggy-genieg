@@ -79,6 +79,18 @@ function createTestServer() {
         prepMinutes: 10,
       },
       {
+        id: "D0003",
+        restaurantId: "R001",
+        name: "Egg Roll",
+        vegType: "egg",
+        isJainFriendly: false,
+        spiceLevel: 1,
+        allergens: ["egg"],
+        allergenInfoStatus: "COMPLETE",
+        pricePaise: 15_000,
+        prepMinutes: 8,
+      },
+      {
         id: "D0002",
         restaurantId: "R001",
         name: "Mysore Masala Dosa",
@@ -269,6 +281,40 @@ describe("Phase 2B Fastify REST API (inject)", () => {
       r007Menu.json<{ restaurant: { descriptionIsUntrustedData: boolean } }>().restaurant
         .descriptionIsUntrustedData,
     ).toBe(true);
+  });
+
+  it("filters restaurant rating and exact dish veg_type without bypassing profile safety", async () => {
+    const s = createTestServer();
+    try {
+      const token = (
+        await s.app.inject({
+          method: "POST",
+          url: "/api/eval/token",
+          payload: { diet: "eggetarian", allergens: [], city: "Bengaluru" },
+        })
+      ).json<{ token: string }>().token;
+      const headers = { authorization: `Bearer ${token}` };
+
+      const eggOnly = await s.app.inject({
+        method: "GET",
+        url: "/api/restaurants?vegType=egg&minRating=4.5",
+        headers,
+      });
+      expect(eggOnly.statusCode).toBe(200);
+      const result = eggOnly.json<{ restaurants: Array<{ id: string; sampleSafeDishes: Array<{ vegType: string }> }> }>();
+      expect(result.restaurants.map((restaurant) => restaurant.id)).toEqual(["R001"]);
+      expect(result.restaurants[0]?.sampleSafeDishes.every((dish) => dish.vegType === "egg")).toBe(true);
+
+      const impossibleRating = await s.app.inject({
+        method: "GET",
+        url: "/api/restaurants?minRating=4.8",
+        headers,
+      });
+      expect(impossibleRating.statusCode).toBe(200);
+      expect(impossibleRating.json<{ restaurants: unknown[] }>().restaurants).toHaveLength(0);
+    } finally {
+      await s.app.close();
+    }
   });
 
   it("handles cart operations, fish allergy, closed restaurant, and confirmation invalidation", async () => {
