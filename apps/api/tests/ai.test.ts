@@ -198,6 +198,52 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     });
     expect(out.text).toBe("Hello from Gemini adapter!");
     expect(out.toolCalls).toHaveLength(0);
+    expect(mockClient.models.generateContent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          thinkingConfig: { includeThoughts: false, thinkingLevel: "LOW" },
+        }),
+      }),
+    );
+  });
+
+  it("uses low Gemini thinking and aborts a stalled streaming request at the timeout", async () => {
+    let requestSignal: AbortSignal | undefined;
+    let requestConfig: Record<string, unknown> | undefined;
+    const streamingClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async ({ config }) => {
+          requestSignal = config?.abortSignal;
+          requestConfig = config as unknown as Record<string, unknown>;
+          return {
+            [Symbol.asyncIterator]() {
+              return {
+                next: () => new Promise<IteratorResult<GeminiStreamChunkLike>>(() => undefined),
+                return: async () => ({ done: true, value: undefined }),
+              };
+            },
+          };
+        }),
+      },
+    };
+    const provider = new GeminiProvider({ client: streamingClient, defaultTimeoutMs: 25 });
+    const consume = async () => {
+      for await (const _chunk of provider.generateStream({
+        systemInstruction: "sys",
+        messages: [{ role: "user", text: "hello" }],
+        tools: [],
+      })) {
+        // No chunk should arrive before the timeout.
+      }
+    };
+
+    await expect(consume()).rejects.toMatchObject({ code: "TIMEOUT", retryable: true });
+    expect(requestSignal?.aborted).toBe(true);
+    expect(requestConfig?.thinkingConfig).toEqual({
+      includeThoughts: false,
+      thinkingLevel: "LOW",
+    });
   });
 
   it("maps Gemini timeout, rate limit, and model errors cleanly without leaking secrets", async () => {

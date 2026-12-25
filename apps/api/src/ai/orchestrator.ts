@@ -223,7 +223,7 @@ export class AgentOrchestrator {
     this.systemInstruction = options.systemInstruction ?? TWIGGY_SYSTEM_INSTRUCTION;
     this.maxIterations = options.maxIterations ?? 6;
     this.maxHistoryMessages = options.maxHistoryMessages ?? 20;
-    this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
+    this.requestTimeoutMs = options.requestTimeoutMs ?? 60_000;
     this.requireExplicitUserConfirmation = options.requireExplicitUserConfirmation ?? false;
     this.registry = buildToolRegistry();
   }
