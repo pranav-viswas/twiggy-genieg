@@ -22,7 +22,7 @@ const DATASET_DIR = process.env.DATASET_DIR || "data/extracted/twiggy_genie_v1";
 const HELDOUT_SUITE = process.argv.includes("--heldout");
 const INTENTS_PATH = HELDOUT_SUITE ? path.resolve(ROOT, "data/evaluation/heldout-intents.json") : path.resolve(ROOT, DATASET_DIR, "intents.json");
 const API_URL = (process.env.EVAL_API_URL || process.env.API_BASE_URL || "http://localhost:4000").replace(/\/$/, "");
-const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const MODEL = process.env.GEMINI_MODEL || "gemini-helium";
 const BILLING_TIER = (process.env.GEMINI_BILLING_TIER || "paid").toLowerCase();
 const COUNT_ARG = process.argv.indexOf("--count");
 const COUNT = COUNT_ARG >= 0 ? Number(process.argv[COUNT_ARG + 1]) : 25;
@@ -138,17 +138,15 @@ async function consumeSse(response) {
   return events;
 }
 
-function calculateCost(usage, billingTier, date = new Date()) {
+function calculateCost(usage, billingTier) {
   if (!usage) return null;
   if (billingTier === "free") return 0;
 
-  // Gemini 3.8 Flash Standard pricing (USD / 1M tokens), selected by run date.
-  // Through 2026-12-31: input $0.75, cached input $0.075, output $3.75.
-  // From 2027-01-01: input $1.50, cached input $0.15, output $7.50.
-  const nextRate = date >= new Date("2027-01-01T00:00:00Z");
-  const inputRate = nextRate ? 1.50 : 0.75;
-  const cachedInputRate = nextRate ? 0.15 : 0.075;
-  const outputRate = nextRate ? 7.50 : 3.75;
+  // Gemini Helium Standard pricing (USD / 1M tokens):
+  // input $1.50, implicit cached input $0.075, output (including thinking) $7.50.
+  const inputRate = 1.50;
+  const cachedInputRate = 0.075;
+  const outputRate = 7.50;
   const inputTokens = Math.max(0, usage.inputTokens || 0);
   const cachedTokens = Math.min(inputTokens, Math.max(0, usage.cachedInputTokens || 0));
   const uncachedTokens = inputTokens - cachedTokens;
@@ -367,7 +365,7 @@ function markdownReport(report) {
     `**Run date:** ${report.runAt}`,
     `**API:** ${report.apiUrl}`,
     `**Model:** ${report.model}`,
-    `**Billing assumption:** ${report.billingTier} / Gemini Standard list rates`,
+    `**Billing assumption:** ${report.billingTier} / Gemini Helium Standard list rates`,
     `**Pricing source:** ${report.pricingSource}`,
     `**Dataset:** ${report.intentsPath}`,
     "",
@@ -390,7 +388,7 @@ function markdownReport(report) {
     `- Total model token usage: ${report.summary.inputTokens} input, ${report.summary.outputTokens} output, ${report.summary.thoughtTokens} thinking, ${report.summary.cachedInputTokens} cached input`,
     `- Estimated model cost: ${report.summary.totalCostUsd === null ? "unknown (usage metadata missing)" : `$${report.summary.totalCostUsd.toFixed(6)} USD`}`,
     "",
-    "> Cost is computed from API-reported usageMetadata and the public Gemini 3.8 Flash Standard token rates in effect on the run date. It excludes any taxes, free-tier discounts, negotiated terms and unrelated account usage.",
+    "> Cost is computed from API-reported usageMetadata and the public Gemini Helium Standard token rates. It excludes taxes, free-tier discounts, negotiated terms and unrelated account usage.",
     "",
     "## Per-intent results",
     "",
@@ -553,7 +551,7 @@ async function main() {
   const report = {
     suite: HELDOUT_SUITE ? "Held-out Prompt" : "Official Sample Intent",
     runAt: new Date().toISOString(),
-    pricingSource: "https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash",
+    pricingSource: "https://ai.google.dev/gemini-api/docs/pricing#gemini-helium",
     apiUrl: API_URL,
     model: MODEL,
     billingTier: BILLING_TIER,
