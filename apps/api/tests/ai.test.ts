@@ -18,6 +18,20 @@ import {
   OrderService,
 } from "../src/services/index.js";
 import { createInMemoryDb } from "./helpers/inMemoryDb.js";
+import { sanitizeProviderErrorMessage } from "../src/ai/gemini.provider.js";
+
+describe("Gemini provider error sanitization", () => {
+  it("redacts API keys, bearer credentials and URL query secrets before logging", () => {
+    const sanitized = sanitizeProviderErrorMessage(
+      "invalid key=AIzaSyAbcdefghijklmnopqrstuvwxyz012345 Bearer eyJhbGciOiJIUzI1NiJ9.secret https://generativelanguage.googleapis.com?key=AIzaSyAbcdefghijklmnopqrstuvwxyz012345",
+    );
+    expect(sanitized).not.toContain("AIzaSy");
+    expect(sanitized).not.toContain("eyJhbGci");
+    expect(sanitized).not.toContain("generativelanguage.googleapis.com");
+    expect(sanitized).toContain("[redacted-api-key]");
+    expect(sanitized).toContain("Bearer [redacted]");
+  });
+});
 
 describe("evidence-safe tool trace summaries", () => {
   it("exposes only safe, available dish names for evaluator evidence", () => {
@@ -202,6 +216,22 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
         tools: [],
       }),
     ).rejects.toMatchObject({ code: "RATE_LIMITED", retryable: true });
+
+    const notFoundClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => {
+          throw Object.assign(new Error("Not Found"), { statusCode: 404, code: "NOT_FOUND" });
+        }),
+      },
+    };
+    const modelProvider = new GeminiProvider({ client: notFoundClient, model: "missing-model" });
+    await expect(
+      modelProvider.generate({
+        systemInstruction: "sys",
+        messages: [{ role: "user", text: "hi" }],
+        tools: [],
+      }),
+    ).rejects.toMatchObject({ code: "MODEL_UNAVAILABLE", retryable: false });
 
     const slowClient: GeminiClientLike = {
       models: {

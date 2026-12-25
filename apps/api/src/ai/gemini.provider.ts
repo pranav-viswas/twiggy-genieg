@@ -213,6 +213,18 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
 }
 
 /** Logs only sanitized provider diagnostics; prompts, request bodies and credentials are never logged. */
+export function sanitizeProviderErrorMessage(rawMessage: string): string {
+  return rawMessage
+    .replace(/\bAIza[A-Za-z0-9_-]{20,}\b/g, "[redacted-api-key]")
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\s]+/gi, "$1[redacted]")
+    .replace(/(api[_-]?key|authorization|access[_-]?token)(\s*[:=]\s*)[^\s,;]+/gi, "$1$2[redacted]")
+    .replace(/https?:\/\/[^\s]+/gi, "[redacted-url]")
+    .replace(/\s+/g, " ")
+    .slice(0, 240);
+}
+
+/** Logs only sanitized provider diagnostics; prompts, request bodies and credentials are never logged. */
 function logProviderFailure(err: unknown, model: string): void {
   if (process.env.NODE_ENV === "test") return;
 
@@ -222,14 +234,6 @@ function logProviderFailure(err: unknown, model: string): void {
   const statusValue = errorObject?.status ?? errorObject?.statusCode;
   const status = typeof statusValue === "number" ? statusValue : Number(statusValue);
   const rawMessage = err instanceof Error ? err.message : String(err);
-  const safeMessage = rawMessage
-    .replace(/\\bAIza[A-Za-z0-9_-]{20,}\\b/g, "[redacted-api-key]")
-    .replace(/\\bBearer\\s+[^\\s,;]+/gi, "Bearer [redacted]")
-    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\\s]+/gi, "$1[redacted]")
-    .replace(/(api[_-]?key|authorization|access[_-]?token)(\\s*[:=]\\s*)[^\\s,;]+/gi, "$1$2[redacted]")
-    .replace(/https?:\\/\\/[^\\s]+/gi, "[redacted-url]")
-    .replace(/\\s+/g, " ")
-    .slice(0, 240);
 
   console.error("[twiggy:gemini] provider_request_failed", {
     model,
@@ -238,10 +242,9 @@ function logProviderFailure(err: unknown, model: string): void {
     code: typeof errorObject?.code === "string" || typeof errorObject?.code === "number"
       ? errorObject.code
       : null,
-    message: safeMessage,
+    message: sanitizeProviderErrorMessage(rawMessage),
   });
 }
-
 /**
  * Gemini adapter using the official `@google/genai` SDK (`ai.models.generateContent`).
  * Reads GEMINI_API_KEY and GEMINI_MODEL from options/env — never hardcoded or exposed.
