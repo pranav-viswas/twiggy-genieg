@@ -454,8 +454,6 @@ export class GeminiProvider implements LlmProvider {
       let retryCount = 0;
       while (!iterator) {
         if (input.signal?.aborted) return;
-        const remainingMs = timeoutMs - (Date.now() - (timeoutMs - Math.max(0, timeoutMs)));
-        void remainingMs;
 
         const attemptController = new AbortController();
         activeAbortController = attemptController;
