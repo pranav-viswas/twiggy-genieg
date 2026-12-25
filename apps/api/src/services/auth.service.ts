@@ -9,6 +9,73 @@ export interface AuthServiceOptions {
   defaultTokenTtlHours?: number;
 }
 
+export interface RegisterAccountInput {
+  email: string;
+  name: string;
+  password: string;
+  address: string;
+  diet: "veg" | "jain" | "eggetarian" | "nonveg";
+  allergens: string[];
+  city: SupportedCity;
+  budget?: number;
+  lat?: number;
+  lng?: number;
+}
+
+export interface LoginAccountInput {
+  email: string;
+  password: string;
+}
+
+export interface AccountSessionResult {
+  token: string;
+  userId: string;
+  expiresAt: Date;
+  profile: AuthContext["profile"];
+}
+
+const SCRYPT_N = 16_384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEY_LENGTH = 64;
+
+function derivePasswordKey(password: string, salt: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(
+      password,
+      salt,
+      SCRYPT_KEY_LENGTH,
+      { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: 64 * 1024 * 1024 },
+      (err, key) => (err ? reject(err) : resolve(key as Buffer)),
+    );
+  });
+}
+
+/** Passwords are stored using scrypt with a fresh per-account random salt. */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16);
+  const key = await derivePasswordKey(password, salt);
+  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString("base64url")}$${key.toString("base64url")}`;
+}
+/** Constant-time password verification; malformed hashes fail closed. */
+export async function verifyPassword(password: string, encoded: string): Promise<boolean> {
+  const parts = encoded.split("$");
+  if (parts.length !== 6 || parts[0] !== "scrypt") return false;
+  const n = Number(parts[1]);
+  const r = Number(parts[2]);
+  const p = Number(parts[3]);
+  if (n !== SCRYPT_N || r !== SCRYPT_R || p !== SCRYPT_P) return false;
+  try {
+    const salt = Buffer.from(parts[4]!, "base64url");
+    const expected = Buffer.from(parts[5]!, "base64url");
+    if (salt.length !== 16 || expected.length !== SCRYPT_KEY_LENGTH) return false;
+    const actual = await derivePasswordKey(password, salt);
+    return crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
 export function hashToken(rawToken: string): string {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
 }
@@ -117,9 +184,122 @@ export class AuthService {
         diet: profile.diet,
         allergens: profile.allergens,
         city: profile.city as SupportedCity,
+        address: profile.address,
         budgetPaise: profile.budgetPaise,
         lat: profile.lat,
         lng: profile.lng,
+      },
+    };
+  }
+
+  /**
+   * Registers a full account, stores an scrypt password hash, creates its profile/cart,
+   * and issues a SHA-256-hashed Bearer token. The plaintext password is never stored.
+   */
+  async registerUser(input: RegisterAccountInput): Promise<AccountSessionResult> {
+    const email = input.email.trim().toLowerCase();
+    const existing = await this.db.user.findUnique({ where: { email } });
+    if (existing) {
+      throw new DomainError("CONFLICT", "An account with this email already exists.", 409);
+    }
+
+    const passwordHash = await hashPassword(input.password);
+    const rawToken = generateRawToken();
+    const expiresAt = new Date(this.clock().getTime() + this.defaultTokenTtlHours * 60 * 60 * 1000);
+    const budgetPaise = input.budget !== undefined ? rupeesToPaise(input.budget) : null;
+
+    const created = await this.db.$transaction(async (tx) =>
+        tx.user.create({
+          data: {
+            email,
+            name: input.name.trim(),
+            passwordHash,
+            isEval: false,
+            profile: {
+              create: {
+                diet: input.diet,
+                allergens: [...new Set(input.allergens.map((a) => a.trim().toLowerCase()))],
+                city: input.city,
+                address: input.address.trim(),
+                budgetPaise,
+                lat: input.lat ?? null,
+                lng: input.lng ?? null,
+              },
+            },
+            cart: { create: { version: 1 } },
+            tokens: {
+              create: {
+                tokenHash: hashToken(rawToken),
+                label: "account",
+                expiresAt,
+              },
+            },
+          },
+          include: { profile: true },
+        }),
+      ).catch(async (err: unknown) => {
+        const racedUser = await this.db.user.findUnique({ where: { email } }).catch(() => null);
+        if (racedUser) {
+          throw new DomainError("CONFLICT", "An account with this email already exists.", 409);
+        }
+        throw err;
+      });
+
+    if (!created.profile) {
+      throw new DomainError("CONFLICT", "Failed to create the account profile.", 500);
+    }
+    return {
+      token: rawToken,
+      userId: created.id,
+      expiresAt,
+      profile: {
+        diet: created.profile.diet,
+        allergens: created.profile.allergens,
+        city: created.profile.city as SupportedCity,
+        address: created.profile.address,
+        budgetPaise: created.profile.budgetPaise,
+        lat: created.profile.lat,
+        lng: created.profile.lng,
+      },
+    };
+  }
+
+  /** Logs into an account with normalized email and a verified scrypt password. */
+  async loginUser(input: LoginAccountInput): Promise<AccountSessionResult> {
+    const email = input.email.trim().toLowerCase();
+    const user = await this.db.user.findUnique({
+      where: { email },
+      include: { profile: true },
+    });
+
+    // Keep the error intentionally generic to avoid account enumeration.
+    if (!user?.passwordHash || !user.profile || !(await verifyPassword(input.password, user.passwordHash))) {
+      throw new DomainError("UNAUTHORIZED", "Email or password is incorrect.", 401);
+    }
+
+    const rawToken = generateRawToken();
+    const expiresAt = new Date(this.clock().getTime() + this.defaultTokenTtlHours * 60 * 60 * 1000);
+    await this.db.authToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: hashToken(rawToken),
+        label: "account",
+        expiresAt,
+      },
+    });
+
+    return {
+      token: rawToken,
+      userId: user.id,
+      expiresAt,
+      profile: {
+        diet: user.profile.diet,
+        allergens: user.profile.allergens,
+        city: user.profile.city as SupportedCity,
+        address: user.profile.address,
+        budgetPaise: user.profile.budgetPaise,
+        lat: user.profile.lat,
+        lng: user.profile.lng,
       },
     };
   }
@@ -170,6 +350,7 @@ export class AuthService {
         diet: profile.diet,
         allergens: profile.allergens,
         city: profile.city as SupportedCity,
+        address: profile.address,
         budgetPaise: profile.budgetPaise,
         lat: profile.lat,
         lng: profile.lng,

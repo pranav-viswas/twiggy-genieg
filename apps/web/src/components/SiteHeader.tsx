@@ -50,9 +50,17 @@ export function SiteHeader({
             </button>
           ) : null}
           {showWorkspaceLink ? (
-            <Link href="/chat" className="btn btn-primary btn-sm">
-              Open Genie
-            </Link>
+            <>
+              <Link href="/login" className="btn btn-ghost btn-sm">
+                Log in
+              </Link>
+              <Link href="/onboarding" className="btn btn-secondary btn-sm">
+                Try evaluator flow
+              </Link>
+              <Link href="/signup" className="btn btn-primary btn-sm">
+                Create account
+              </Link>
+            </>
           ) : null}
         </div>
       </div>

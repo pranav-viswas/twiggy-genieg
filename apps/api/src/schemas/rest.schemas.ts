@@ -1,9 +1,29 @@
 import { z } from "zod";
-import { citySchema } from "@twiggy/shared";
+import { citySchema, userDietSchema } from "@twiggy/shared";
 
 const booleanQuerySchema = z
   .enum(["true", "false"])
   .transform((val) => val === "true");
+
+export const registerAccountBodySchema = z.object({
+  email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
+  name: z.string().trim().min(1).max(120),
+  password: z.string().min(10).max(128),
+  address: z.string().trim().min(5).max(300),
+  diet: userDietSchema,
+  allergens: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
+  city: citySchema,
+  budget: z.number().positive().finite().optional(),
+  lat: z.number().finite().min(-90).max(90).optional(),
+  lng: z.number().finite().min(-180).max(180).optional(),
+}).strict().refine((value) => (value.lat === undefined) === (value.lng === undefined), {
+  message: "Both lat and lng must be provided together.",
+});
+
+export const loginAccountBodySchema = z.object({
+  email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
+  password: z.string().min(1).max(128),
+}).strict();
 
 export const searchRestaurantsQuerySchema = z.object({
   city: citySchema.optional(),
@@ -15,6 +35,9 @@ export const searchRestaurantsQuerySchema = z.object({
   maxSpiceLevel: z.coerce.number().int().min(0).max(5).optional(),
   maxBudgetRupees: z.coerce.number().positive().finite().optional(),
   maxEtaMinutes: z.coerce.number().int().positive().max(240).optional(),
+  minRating: z.coerce.number().finite().min(0).max(5).optional(),
+  priceBand: z.coerce.number().int().min(1).max(3).optional(),
+  vegType: z.enum(["veg", "egg", "nonveg"]).optional(),
   lat: z.coerce.number().finite().min(-90).max(90).optional(),
   lng: z.coerce.number().finite().min(-180).max(180).optional(),
 });
@@ -33,6 +56,8 @@ export const addToCartBodySchema = z.object({
   dishId: z.string().trim().min(1).max(64),
   quantity: z.number().int().min(1).max(50),
   replaceCart: z.boolean().optional(),
+  setQuantity: z.boolean().optional(),
+  remove: z.boolean().optional(),
 });
 
 export const dishIdParamsSchema = z.object({
@@ -57,8 +82,7 @@ export const placeOrderBodySchema = z.object({
   confirmationId: z.string().trim().min(1).max(128),
   idempotencyKey: z.string().trim().min(1).max(128),
   highValueApprovalToken: z.string().trim().min(1).max(256).optional(),
-  deliveryAddress: z.string().trim().min(1).max(300).optional(),
-});
+}).strict();
 
 export const orderIdParamsSchema = z.object({
   id: z.string().trim().min(1).max(128),

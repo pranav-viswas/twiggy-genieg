@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Send, Sparkles, Square } from "lucide-react";
 import { DiscoveryPanel } from "@/components/DiscoveryPanel";
 import { CartPanel } from "@/components/CartPanel";
+import { streamOrderUpdates } from "@/lib/order";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ToolTraceCard, type UiToolTrace } from "@/components/ToolTraceCard";
 import {
   ApiClientError,
   fetchRestaurantMenu,
+  logoutAccount,
   searchRestaurants,
   streamChatTurn,
   type RestaurantMenuResponse,
@@ -47,6 +49,7 @@ export default function ChatWorkspacePage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const orderTrackingControllersRef = useRef<Map<string, AbortController>>(new Map());
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const [restaurants, setRestaurants] = useState<RestaurantSearchItem[]>([]);
@@ -58,12 +61,20 @@ export default function ChatWorkspacePage() {
   const [loadingMenu, setLoadingMenu] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
 
-  const runRestaurantSearch = useCallback(async (token: string, query?: string) => {
+  const runRestaurantSearch = useCallback(async (
+    token: string,
+    query?: string,
+    priceBand?: 1 | 2 | 3,
+  ) => {
     setLoadingList(true);
     setListError(null);
     setExactMissMessage(null);
     try {
-      const res = await searchRestaurants(token, query ? { query } : undefined);
+      const params = {
+        ...(query ? { query } : {}),
+        ...(priceBand !== undefined ? { priceBand } : {}),
+      };
+      const res = await searchRestaurants(token, Object.keys(params).length > 0 ? params : undefined);
       setRestaurants(res.restaurants);
       if (res.exactMatchRequested && res.exactMatchFound === false && res.message) {
         setExactMissMessage(res.message);
@@ -98,6 +109,49 @@ export default function ChatWorkspacePage() {
     [session],
   );
 
+  const startLiveOrderTracking = useCallback((token: string, orderId: string) => {
+    orderTrackingControllersRef.current.get(orderId)?.abort();
+    const controller = new AbortController();
+    orderTrackingControllersRef.current.set(orderId, controller);
+
+    void streamOrderUpdates(token, orderId, controller.signal, (update) => {
+      const label = update.status.replaceAll("_", " ").toLowerCase();
+      const eventNote = update.events[update.events.length - 1]?.note;
+      const content = [
+        `Live order update · ${label.charAt(0).toUpperCase() + label.slice(1)}`,
+        `Order: ${update.orderId}`,
+        `Estimated delivery: ${update.etaMinutes} min`,
+        eventNote ? `Update: ${eventNote}` : "",
+      ].filter(Boolean).join("\n");
+
+      setMessages((prev) => {
+        const messageId = `live-order-${orderId}`;
+        const existingIndex = prev.findIndex((message) => message.id === messageId);
+        if (existingIndex < 0) {
+          return [...prev, { id: messageId, role: "assistant", content }];
+        }
+        return prev.map((message) =>
+          message.id === messageId ? { ...message, content } : message,
+        );
+      });
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      setMessages((prev) => {
+        const messageId = `live-order-${orderId}`;
+        const content = `Live tracking for order ${orderId} disconnected. Reopen the order to refresh its latest status.`;
+        const index = prev.findIndex((message) => message.id === messageId);
+        if (index < 0) return [...prev, { id: messageId, role: "assistant", content }];
+        return prev.map((message) =>
+          message.id === messageId ? { ...message, content } : message,
+        );
+      });
+    }).finally(() => {
+      if (orderTrackingControllersRef.current.get(orderId) === controller) {
+        orderTrackingControllersRef.current.delete(orderId);
+      }
+    });
+  }, []);
+
   useEffect(() => {
     const existing = loadSession();
     if (!existing) {
@@ -120,9 +174,17 @@ export default function ChatWorkspacePage() {
     }
   }, [messages]);
 
+  useEffect(() => () => {
+    for (const controller of orderTrackingControllersRef.current.values()) controller.abort();
+    orderTrackingControllersRef.current.clear();
+  }, []);
+
   const handleResetSession = () => {
     abortRef.current?.abort();
+    for (const controller of orderTrackingControllersRef.current.values()) controller.abort();
+    orderTrackingControllersRef.current.clear();
     abortRef.current = null;
+    if (session?.token) void logoutAccount(session.token).catch(() => undefined);
     clearSession();
     setSession(null);
     setMessages([]);
@@ -178,6 +240,10 @@ export default function ChatWorkspacePage() {
         messages: apiHistory,
         signal: controller.signal,
         onEvent: (event) => {
+          if (event.type === "tool_result" && event.toolName === "place_order") {
+            const orderId = event.summary.orderId;
+            if (typeof orderId === "string") startLiveOrderTracking(session.token, orderId);
+          }
           setMessages((prev) =>
             prev.map((m) => {
               if (m.id !== assistantId) return m;
@@ -476,7 +542,7 @@ export default function ChatWorkspacePage() {
             selectedMenu={selectedMenu}
             loadingMenu={loadingMenu}
             menuError={menuError}
-            onSearch={(q) => void runRestaurantSearch(session.token, q || undefined)}
+            onSearch={(q, priceBand) => void runRestaurantSearch(session.token, q || undefined, priceBand)}
             onSelectRestaurant={(id) => void handleOpenMenu(id)}
             onCloseMenu={() => {
               setSelectedMenu(null);
@@ -485,8 +551,11 @@ export default function ChatWorkspacePage() {
           />
           <CartPanel
             token={session.token}
+            onOrderPlaced={(order) => startLiveOrderTracking(session.token, order.id)}
             onUnauthorized={() => {
               abortRef.current?.abort();
+              for (const controller of orderTrackingControllersRef.current.values()) controller.abort();
+              orderTrackingControllersRef.current.clear();
               abortRef.current = null;
               clearSession();
               setSession(null);

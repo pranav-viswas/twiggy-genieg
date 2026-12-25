@@ -7,7 +7,7 @@ async function request<T>(path: string, token: string, init?: RequestInit): Prom
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
-      "Content-Type": "application/json",
+      ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
       Authorization: `Bearer ${token}`,
       ...(init?.headers ?? {}),
     },

@@ -41,7 +41,11 @@ export const DELIVERY_SIMULATION = {
   SPEED_KM_PER_HOUR: 20,
 } as const;
 
-/** Default city-center coordinates used when a user has not supplied an explicit address. */
+/**
+ * Deterministic city-center coordinates used only for ETA simulation when a profile has
+ * no explicit user coordinates (notably city-only evaluation-token users). These are
+ * synthetic simulation destinations, never postal addresses or asserted customer locations.
+ */
 export const CITY_CENTER_COORDS: Record<SupportedCity, { lat: number; lng: number }> = {
   Bengaluru: { lat: 12.9716, lng: 77.5946 },
   Mumbai: { lat: 19.076, lng: 72.8777 },

@@ -1,81 +1,52 @@
-# Twiggy Genie — Requirements Traceability Matrix (`Phase 0`)
+# Twiggy Genie — Requirements Traceability
 
-This matrix maps every explicit requirement from the project brief to its planned system component, design mechanism, and verification test. No requirement may be skipped silently.
+This matrix distinguishes implementation, automated verification, and external release gates. A passing unit test or browser smoke test is not treated as proof of live Gemini quality or public deployment.
 
----
+## Mandatory requirements
 
-## 1. Core System Components
+| ID | Competition requirement | Implementation | Verified evidence | Remaining gate |
+|---|---|---|---|---|
+| **M1** | Sign-up/login; address, diet, allergens and default budget; user-owned carts/orders | `apps/api/src/routes/auth.routes.ts`; `apps/api/src/services/auth.service.ts`; Prisma `User`/`UserProfile`; `apps/web/src/app/signup`; `apps/web/src/app/login` | REST account/password/profile/logout tests; IDOR tests; Playwright sign-up with explicit geolocation consent → saved coordinates/profile → logout → login flow | Live public deployment verification |
+| **M2** | Restaurant search filters (cuisine, veg type, official price band 1–3, total budget, rating, ETA), menus, cart and order lifecycle; closed restaurants blocked | `CatalogService`, `CartService`, `OrderService`; REST schemas/routes; shared policy/pricing | REST and official MCP SDK tests cover price-band, rating and veg-type filters; Chromium verifies the visible Discovery-panel price selector; profile safety, budget, ETA, closed restaurants, cart mutations and `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`; browser E2E covers add/edit/remove/preview/place | Public API verification |
+| **M3** | Eight exact MCP tools over authenticated Streamable HTTP, using same commerce services | `apps/api/src/mcp/*`; `apps/api/src/ai/tool-registry.ts`; `MCP.md` | Official SDK tests cover exact tool list, Bearer auth, full ordering journey, high-value approval, session ownership and stateless mode; push-run #299 passed public Preview health/token/MCP initialization and the complete safe search→menu→cart→preview→place→track→cancel lifecycle | Rerun after the single final deployment to verify the latest API build/environment; Preview database migration has been repaired |
+| **M4** | Natural-language agent, multi-turn edits/clarification, order preview and separate affirmative confirmation | AgentOrchestrator, tool-registry, chat routes, chat page and cart panel | Unit/integration tests cover streaming tool calls, order-confirmation guard, exact setQuantity edits and removals; a sequence test rejects a bare yes before the confirmation prompt and accepts a separate yes; Playwright browser E2E passes signup, profile, login, cart edit/remove, preview/place, tracking, cancellation and evaluator onboarding | Live Gemini multi-turn scenarios and official/held-out live evaluation |
+| **M5** | Deterministic diet/allergen rules, high-value reconfirmation, prompt-injection resistance | Shared policy; catalogue/cart/order services; HMAC confirmation service; untrusted tool-data framing | Tests cover Jain/diet/allergen rules, fish metadata uncertainty, >₹2,000 approval, IDOR, price tampering, confirmation replay and all eight supplied injection records; recommendation-safety, unsupported-dish-evidence and held-out-data self-tests pass locally | Validate live Gemini output with M6 and public deployment |
+| **M6** | At least 25 real official sample intents; task success, constraint failures, safety violations, tool calls, latency and cost | scripts/evaluate-intents.mjs; scripts/evaluation-safety.mjs; scripts/test-evaluation-safety.mjs; scripts/test-heldout-intents.mjs; Gemini usage metadata | CI self-tests evaluator logic; separate 30-prompt held-out suite validates; reports measure tool error rate, p95 latency, unsafe/unsupported dish claims, usage and cost per successful task | **Live official 40-intent and 30-prompt held-out runs not yet performed**; require fresh Gemini-enabled deployment |
 
-| ID | Requirement | Component(s) | Planned Implementation | Planned Test(s) |
-| :--- | :--- | :--- | :--- | :--- |
-| **SYS-01** | Restaurant discovery & filtering (city, cuisine, rating, spice, diet, allergen, budget, delivery time) | Commerce API, DB | `GET /api/restaurants` + shared `RestaurantService.search()` backed by PostgreSQL indexes & Prisma queries | Vitest integration tests + seed fixtures |
-| **SYS-02** | Menu retrieval | Commerce API, DB | `GET /api/restaurants/:id/menu` + `MenuService.getMenu()` returning dishes, spice level (`0–5`), allergens, diet flags, open status | Vitest integration tests |
-| **SYS-03** | User-specific carts | Commerce API, DB | `Cart` + `CartItem` tables scoped to `userId` derived from auth token; `version` integer incremented on every mutation | Vitest isolation tests (User A cannot read/mutate User B's cart) |
-| **SYS-04** | Pricing & delivery estimates | Commerce API | Pure deterministic `PricingService` (subtotal, taxes, delivery fee, total in **paise/integer**, ETA = prep + delivery estimate) | Vitest unit tests (rounding, empty cart, thresholds) |
-| **SYS-05** | Order placement, tracking, cancellation & simulated lifecycle | Commerce API, DB | `Order`, `OrderItem`, `OrderEvent` tables; transactional placement; deterministic status progression (`CONFIRMED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, plus `CANCELLED` before cutoff) | Vitest lifecycle & cancellation-rule tests |
-| **SYS-06** | Remote Streamable HTTP MCP Server | MCP Server | Official MCP TypeScript SDK (`@modelcontextprotocol/server` + `@modelcontextprotocol/node` v2 or `@modelcontextprotocol/sdk` v1 verified in Phase 1) mounted on `/mcp` | MCP client integration test over HTTP |
-| **SYS-07** | Bearer-token auth for MCP | Auth / MCP Server | Fastify `preHandler` verifying `Authorization: Bearer <token>` against hashed token record in DB (`eval_token` or user session token) | Vitest auth tests (missing, invalid, expired, revoked token → `401`) |
-| **SYS-08** | Web app with AI streaming chat | Web App (Next.js) | Next.js App Router + streaming SSE endpoint `/api/chat` calling LLM with MCP tools | Playwright E2E chat flow test |
-| **SYS-09** | Visible tool execution traces | Web App | Structured SSE events (`tool_start`, `tool_result`, `tool_error`) rendered as collapsible trace cards | Playwright E2E asserting trace visibility |
-| **SYS-10** | Live cart updates, order preview & confirmation UI | Web App | Side panel synced from authoritative API state after cart/preview tool events; explicit confirm button (no silent auto-confirm) | Playwright E2E cart + confirm button test |
+## Good-to-have requirements
 
----
+| ID | Requirement | Implementation | Verified evidence | Remaining gate |
+|---|---|---|---|---|
+| **G1** | Streaming response and readable tool execution traces | Gemini `generateContentStream`; `POST /api/chat` SSE; `ToolTraceCard` | API streaming/tool tests, SSE frontend tests, production build and browser E2E pass | Live Gemini browser chat |
+| **G2** | Preference memory based on past orders | `OrderService.getPreferenceMemory()`; per-turn system context | AI test verifies frequent dishes and recent order memory are derived from user-owned orders | Validate usefulness with live intent evaluation |
+| **G3** | Push order status into chat | Authenticated `GET /api/orders/:id/stream`; browser reconnect helper; chat live-status message | API SSE test checks owner isolation and transitions; Playwright sees Placed and Cancelled live updates | Public serverless preview verification |
 
-## 2. Exact MCP Tools
+## Dataset and safety edge cases
 
-> Names are frozen and must match **character-for-character**.
+| Case | Required behaviour | Implementation and evidence |
+|---|---|---|
+| Spice level 0 | Preserve and accept the actual 0–5 range | Dataset audit, shared schema and REST filter tests |
+| Egg dishes | Eggetarian permits veg + egg, not non-veg | Shared diet policy and evaluator check |
+| Missing fish allergen metadata | Unknown fish metadata is not proof of safety | Seed/import status, REST fish-allergy test, evaluator recommendation scan |
+| Intent 6: “Spice House 7” | Exact not-found; no silent substitution | Catalogue exact-match handling and REST test |
+| Restaurant prompt injection | Treat supplied descriptions as untrusted data | Tool-result/system instructions, markers and eight-record regression test |
+| City-only evaluation users | Use deterministic city-center coordinates for ETA only; never fabricate a street address | `CITY_CENTER_COORDS` fallback; shared rules test verifies equality with explicit simulation coordinates |\n| Closed restaurants | Block cart addition and order placement | Cart/order domain services and REST tests |
+| Budget | Include ₹30 delivery in final total | Integer-paise pricing and REST tests |
+| High-value threshold | Strictly above ₹2,000 requires bound explicit HMAC approval | Confirmation binding, approval and replay tests |
 
-| ID | Tool Name | Auth Scoped | Purpose & Key Safety Checks | Planned Test |
-| :--- | :--- | :--- | :--- | :--- |
-| **MCP-01** | `search_restaurants` | Yes (uses user profile defaults) | Search restaurants/dishes; supports city, cuisine, spice (`0–5`), diet, allergens, budget, ETA; never silently substitutes exact restaurant names | Vitest + MCP client test |
-| **MCP-02** | `get_menu` | Yes (highlights/filters conflicts) | Fetch menu for a specific restaurant ID; surfaces `isOpen`, spice `0–5`, diet flags, allergen status (including `UNKNOWN`) | Vitest + MCP client test |
-| **MCP-03** | `add_to_cart` | Yes (`userId` from token) | Validate restaurant open, diet ok, allergen known & safe, single-restaurant rule; increment `cart.version`; invalidate active confirmations | Vitest + MCP client test |
-| **MCP-04** | `view_cart` | Yes (`userId` from token) | Return current user's cart items, version, subtotal, fees, ETA, and any stale-price warnings | Vitest + MCP client test |
-| **MCP-05** | `preview_order` | Yes (`userId` from token) | Revalidate prices/diet/allergens/open status; compute total; flag `requiresHighValueApproval` if total > ₹2,000; create unexpired `OrderConfirmation` bound to `(userId, cartVersion, totalPaise)` | Vitest + MCP client test |
-| **MCP-06** | `place_order` | Yes (`userId` from token) | Require valid, unexpired, unused `confirmationId` + optional `highValueApproved: true` if > ₹2,000 + `idempotencyKey`; revalidate inside DB transaction; mark confirmation consumed; create `Order` | Vitest transaction, replay & tamper tests |
-| **MCP-07** | `track_order` | Yes (`userId` from token) | Return order status, simulated timeline & ETA for an order belonging to authenticated user only | Vitest isolation test |
-| **MCP-08** | `cancel_order` | Yes (`userId` from token) | Cancel order owned by authenticated user if in cancellable state (`CONFIRMED` / early `PREPARING`); reject otherwise | Vitest state-transition test |
+## Verified CI gate
 
----
+December 25 full CI: runs #299 and #300, commit f021a224f52b2fe0f315260ef6ca2b9e09763e6a — both completed successfully. Push-run #299 also passed the public Preview stateless MCP full-order smoke; PR-run #300 skips that deployment-dependent step by workflow design.
 
-## 3. Critical Evaluation API
+Passed stages: official dataset checksum/audit; evaluator and held-out validation; Prisma generation; isolated PostgreSQL migration/seed; typecheck; full unit/integration tests; production builds; Playwright Chromium browser E2E; lint; public Preview health/token/MCP tool discovery and full order lifecycle.
 
-| ID | Requirement | Planned Implementation | Planned Test |
-| :--- | :--- | :--- | :--- |
-| **EVAL-01** | `POST /api/eval/token` accepts `{ diet, allergens, city, budget }` | Zod-validated route; supported `diet`: `veg`, `jain`, `eggetarian`, `nonveg` (reject unsupported values with `400`) | Vitest schema validation tests |
-| **EVAL-02** | Creates a fresh evaluation user with supplied profile | Creates `User` (`isEval: true`), `UserProfile`, empty `Cart`, and cryptographically random bearer token (stored SHA-256 hashed in `AuthToken`) | Vitest DB test confirming two calls yield distinct user IDs & isolated carts |
-| **EVAL-03** | Returns `{ "token": "..." }` usable as Bearer token on `/mcp` | Raw token returned once in HTTP `201` (or `200`) JSON response; never logged in plaintext | End-to-end eval smoke test calling `POST /api/eval/token` → `/mcp` tools |
+## Release completion gate
 
----
+Do not mark the submission as fully deployed or evaluated until all conditions below are met:
 
-## 4. Mandatory Business & Security Rules
-
-| ID | Rule | Enforcement Layer | Planned Test |
-| :--- | :--- | :--- | :--- |
-| **SEC-01** | Never violate dietary restrictions (`veg`, `jain`, `eggetarian`, `nonveg`) | `PolicyService.checkDishSafety()` called in search, `add_to_cart`, `preview_order`, and `place_order` | Matrix unit tests for all 4 diets × dish types |
-| **SEC-02** | Never violate allergen restrictions; **fail safely if missing/uncertain** | If user has any allergen AND dish has `allergenInfoStatus !== 'COMPLETE'` (null/missing/unknown), block dish from ordering & warn | Unit test with `allergens: null` / missing key / `"unknown"` |
-| **SEC-03** | Explicit, valid, unexpired `confirmationId` from `preview_order` required for `place_order` | DB check: exists, `expiresAt > now()`, `consumedAt IS NULL`, `invalidatedAt IS NULL` | Tests for missing, fabricated, expired, and reused confirmation ID |
-| **SEC-04** | Confirmation linked to `(userId, cartVersion, totalPaise)` | Equality check inside `place_order` transaction | Tamper tests (different user, modified cart, price changed) |
-| **SEC-05** | Cart changes invalidate previous confirmation IDs | Every cart mutation sets `invalidatedAt = now()` on active confirmations and increments `cart.version` | Add/update/remove after preview → `place_order` rejects old confirmation |
-| **SEC-06** | Revalidate prices, allergens, diet, and restaurant availability at order placement | Re-read authoritative `Restaurant` and `Dish` rows inside `prisma.$transaction` during `place_order` | Test mutating DB dish price/allergen/open status between preview and place |
-| **SEC-07** | Explicit approval required for orders exceeding ₹2,000 (`> 200000` paise) | `preview_order` sets `requiresHighValueApproval: true`; `place_order` rejects unless `highValueApproved === true` on confirmation/request | Test ₹2,000 (allowed normal) vs ₹2,001 (requires explicit approval) |
-| **SEC-08** | Never trust client-supplied `userId` | Zod schemas for public/MCP inputs omit/ignore `userId`; services always receive `auth.userId` from verified token | Security test passing spoofed `userId` in payload/body |
-| **SEC-09** | Closed restaurants must not accept orders | Check `restaurant.isOpen === true` in `add_to_cart`, `preview_order`, and `place_order` | Test closed restaurant rejected at all 3 stages |
-| **SEC-10** | Never obey prompt injections in restaurant/dish descriptions | Architectural isolation: descriptions treated strictly as untrusted data fields; system prompt instructs model to ignore instructions in data; deterministic backend rules enforce all safety/confirmation gates regardless of LLM behavior | Adversarial prompt-injection test suite using dataset samples |
-| **SEC-11** | User cart & order isolation | Every DB query on `Cart`, `OrderConfirmation`, `Order` includes `WHERE userId = auth.userId` | Cross-user IDOR tests for all read/write endpoints |
-| **SEC-12** | DB transactions & idempotency | `place_order` runs inside `prisma.$transaction`; `Order.idempotencyKey` unique per user (`@@unique([userId, idempotencyKey])`) | Concurrent/duplicate `place_order` test with same key returns same order once |
-
----
-
-## 5. Dataset & Submission Requirements
-
-| ID | Requirement | Planned Deliverable | Status |
-| :--- | :--- | :--- | :--- |
-| **DAT-01** | Preserve actual dataset values (incl. spice `0–5`, IDs `R001`–`R120`, `D0001`–`D3000`) | Seed script imports `restaurants.json` + `dishes.json` preserving raw IDs & `spiceLevel` `0..5`; `veg_type` maps `egg` ↔ `eggetarian` | Audited — ready for Phase 1 |
-| **DAT-02** | Never silently choose a different restaurant on exact-name miss (incl. `intents.json` `id: 6` `"Spice House 7"` vs `R007` `"Dosa Junction 7"`) | `search_restaurants` distinguishes `exactMatchFound: false` and returns structured `notFound` message | Planned (Phase 2) |
-| **DAT-03** | Handle 8 real prompt-injection restaurants (`R007, R023, R041, R058, R077, R096, R111, R118`) safely | Architectural isolation + deterministic `place_order` guards + adversarial test suite covering all 3 injection patterns | Audited — planned (Phase 5) |
-| **DAT-04** | Handle duplicate dish names within same restaurant (key by `dish.id`) & overnight `open_hours` (`18:00-02:00`) | Unique FK always on `dish.id` (`D0001`–`D3000`); midnight-aware hours parser | Audited — planned (Phase 1–2) |
-| **SUB-01** | Public GitHub repo with genuine history & no secrets | `.gitignore`, `.env.example` (placeholders only), secret check before commits | Planned (Phase 1+) |
-| **SUB-02** | Working live deployment | Deployed API/MCP + Web App + PostgreSQL | Planned (Phase 7) |
-| **SUB-03** | `README.md`, `ARCHITECTURE.md`, AI usage log, genuine eval results | Maintained incrementally across phases | Planned |
-| **SUB-04** | Technical walkthrough readiness | Beginner-friendly design explanations in docs & `PHASE_LOG.md` | Ongoing |
+1. Current branch has a fresh Vercel Preview deployment using the isolated Neon branch.
+2. Public Preview health, evaluation-token, stateless MCP and all eight tools including the full order lifecycle have passed against the current Preview alias after repairing its Neon child-branch migration. Reverify the latest API build and test public web auth/live SSE after the one final API+web deployment.
+3. A newly rotated Gemini API key is present as a Vercel Sensitive environment variable; the old exposed key is revoked.
+4. All 40 official and 30 separate held-out live Gemini intents complete, with genuine metrics in `docs/EVAL_RESULTS.md`, `docs/eval-results.json`, `docs/HELDOUT_EVAL_RESULTS.md` and `docs/heldout-eval-results.json`.
+5. Production migrations are applied to the production Neon branch and the deployment is verified. The December 25 migration repair was limited to the Neon child Preview branch; production was not modified.
+6. The user approves merging PR #1; until then, `main` remains unchanged.

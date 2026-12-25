@@ -6,6 +6,7 @@ type UserRow = {
   email: string | null;
   name: string | null;
   isEval: boolean;
+  passwordHash: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -15,6 +16,7 @@ type UserProfileRow = {
   diet: "veg" | "jain" | "eggetarian" | "nonveg";
   allergens: string[];
   city: string;
+  address: string | null;
   budgetPaise: number | null;
   lat: number | null;
   lng: number | null;
@@ -96,6 +98,7 @@ type OrderConfirmationRow = {
   expiresAt: Date;
   invalidatedAt: Date | null;
   consumedAt: Date | null;
+  promptedAt: Date | null;
   createdAt: Date;
 };
 
@@ -105,7 +108,7 @@ type OrderRow = {
   restaurantId: string;
   confirmationId: string;
   idempotencyKey: string;
-  status: "CONFIRMED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
+  status: "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED" | "CONFIRMED";
   subtotalPaise: number;
   deliveryFeePaise: number;
   taxPaise: number;
@@ -128,7 +131,7 @@ type OrderItemRow = {
 type OrderEventRow = {
   id: string;
   orderId: string;
-  status: "CONFIRMED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
+  status: "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED" | "CONFIRMED";
   note: string | null;
   createdAt: Date;
 };
@@ -229,6 +232,9 @@ export function createInMemoryDb(seed?: {
     if (include?.items) {
       result.items = [...orderItems.values()].filter((i) => i.orderId === order.id);
     }
+    if (include?.restaurant) {
+      result.restaurant = restaurants.get(order.restaurantId) ?? null;
+    }
     if (include?.events) {
       result.events = [...orderEvents.values()]
         .filter((e) => e.orderId === order.id)
@@ -246,6 +252,7 @@ export function createInMemoryDb(seed?: {
           email: (args.data.email as string | undefined) ?? null,
           name: (args.data.name as string | undefined) ?? null,
           isEval: Boolean(args.data.isEval),
+          passwordHash: (args.data.passwordHash as string | undefined) ?? null,
           createdAt: now,
           updatedAt: now,
         };
@@ -259,6 +266,7 @@ export function createInMemoryDb(seed?: {
             diet: profileCreate.diet as UserProfileRow["diet"],
             allergens: [...((profileCreate.allergens as string[]) ?? [])],
             city: profileCreate.city as string,
+            address: (profileCreate.address as string | null | undefined) ?? null,
             budgetPaise: (profileCreate.budgetPaise as number | null) ?? null,
             lat: (profileCreate.lat as number | null) ?? null,
             lng: (profileCreate.lng as number | null) ?? null,
@@ -295,8 +303,30 @@ export function createInMemoryDb(seed?: {
 
         return args.include?.profile ? { ...user, profile: profiles.get(id) ?? null } : user;
       },
+      async findUnique(args: { where: { email?: string; id?: string }; include?: { profile?: boolean } }) {
+        const user = [...users.values()].find((u) =>
+          (args.where.email !== undefined && u.email === args.where.email) ||
+          (args.where.id !== undefined && u.id === args.where.id),
+        );
+        if (!user) return null;
+        return args.include?.profile ? { ...user, profile: profiles.get(user.id) ?? null } : { ...user };
+      },
     },
     authToken: {
+      async create(args: { data: { userId: string; tokenHash: string; label?: string; expiresAt: Date } }) {
+        const id = crypto.randomUUID();
+        const token: AuthTokenRow = {
+          id,
+          userId: args.data.userId,
+          tokenHash: args.data.tokenHash,
+          label: args.data.label ?? "account",
+          expiresAt: args.data.expiresAt,
+          revokedAt: null,
+          createdAt: now,
+        };
+        tokens.set(id, token);
+        return { ...token };
+      },
       async findUnique(args: { where: { tokenHash: string } }) {
         const found = [...tokens.values()].find((t) => t.tokenHash === args.where.tokenHash);
         if (!found) return null;
@@ -320,12 +350,22 @@ export function createInMemoryDb(seed?: {
       },
     },
     restaurant: {
-      async findMany(args: { where?: { city?: string; cuisine?: string; isOpen?: boolean } }) {
+      async findMany(args: {
+        where?: {
+          city?: string;
+          cuisine?: string;
+          isOpen?: boolean;
+          rating?: { gte?: number };
+          priceBand?: number;
+        };
+      }) {
         return [...restaurants.values()]
           .filter((r) => {
             if (args.where?.city && r.city !== args.where.city) return false;
             if (args.where?.cuisine && r.cuisine !== args.where.cuisine) return false;
             if (args.where?.isOpen !== undefined && r.isOpen !== args.where.isOpen) return false;
+            if (args.where?.rating?.gte !== undefined && r.rating < args.where.rating.gte) return false;
+            if (args.where?.priceBand !== undefined && r.priceBand !== args.where.priceBand) return false;
             return true;
           })
           .sort((a, b) => b.rating - a.rating || a.id.localeCompare(b.id))
@@ -447,10 +487,38 @@ export function createInMemoryDb(seed?: {
           highValueApprovalTokenHash: null,
           invalidatedAt: null,
           consumedAt: null,
+          promptedAt: null,
           createdAt: now,
         };
         confirmations.set(row.id, row);
         return { ...row };
+      },
+      async findMany(args: {
+        where: {
+          userId?: string;
+          consumedAt?: null;
+          invalidatedAt?: null;
+          promptedAt?: { not: null };
+          expiresAt?: { gt: Date };
+        };
+        orderBy?: { createdAt: "asc" | "desc" };
+        take?: number;
+      }) {
+        let rows = [...confirmations.values()].filter((row) => {
+          if (args.where.userId && row.userId !== args.where.userId) return false;
+          if (args.where.consumedAt === null && row.consumedAt !== null) return false;
+          if (args.where.invalidatedAt === null && row.invalidatedAt !== null) return false;
+          if (args.where.promptedAt?.not === null && row.promptedAt === null) return false;
+          if (args.where.expiresAt?.gt && row.expiresAt.getTime() <= args.where.expiresAt.gt.getTime()) {
+            return false;
+          }
+          return true;
+        });
+        rows.sort((a, b) => args.orderBy?.createdAt === "asc"
+          ? a.createdAt.getTime() - b.createdAt.getTime()
+          : b.createdAt.getTime() - a.createdAt.getTime());
+        if (args.take !== undefined) rows = rows.slice(0, args.take);
+        return rows.map((row) => ({ ...row }));
       },
       async findFirst(args: { where: { id: string; userId: string } }) {
         const row = confirmations.get(args.where.id);
@@ -464,6 +532,7 @@ export function createInMemoryDb(seed?: {
           cartId?: string;
           consumedAt?: null;
           invalidatedAt?: null;
+          promptedAt?: { not: null };
           expiresAt?: { gt: Date };
         };
         data: Partial<OrderConfirmationRow>;
@@ -475,6 +544,7 @@ export function createInMemoryDb(seed?: {
           if (args.where.cartId && c.cartId !== args.where.cartId) continue;
           if (args.where.consumedAt === null && c.consumedAt !== null) continue;
           if (args.where.invalidatedAt === null && c.invalidatedAt !== null) continue;
+          if (args.where.promptedAt?.not === null && c.promptedAt === null) continue;
           if (args.where.expiresAt?.gt && c.expiresAt.getTime() <= args.where.expiresAt.gt.getTime()) {
             continue;
           }
@@ -485,6 +555,23 @@ export function createInMemoryDb(seed?: {
       },
     },
     order: {
+      async findMany(args: {
+        where: { userId?: string; status?: { not?: string } };
+        include?: Record<string, unknown>;
+        orderBy?: { createdAt: "asc" | "desc" };
+        take?: number;
+      }) {
+        let rows = [...orders.values()].filter((order) => {
+          if (args.where.userId && order.userId !== args.where.userId) return false;
+          if (args.where.status?.not && order.status === args.where.status.not) return false;
+          return true;
+        });
+        rows.sort((a, b) => args.orderBy?.createdAt === "asc"
+          ? a.createdAt.getTime() - b.createdAt.getTime()
+          : b.createdAt.getTime() - a.createdAt.getTime());
+        if (args.take !== undefined) rows = rows.slice(0, args.take);
+        return rows.map((order) => attachOrder(order, args.include));
+      },
       async findUnique(args: {
         where: { userId_idempotencyKey: { userId: string; idempotencyKey: string } };
         include?: Record<string, unknown>;

@@ -10,8 +10,9 @@
   },
   "scripts": {
     "audit:dataset": "node scripts/audit-dataset.mjs",
+    "eval:test": "node scripts/test-evaluation-safety.mjs && node scripts/test-heldout-intents.mjs",
     "build": "pnpm -r --sort build",
-    "typecheck": "pnpm -r --sort typecheck",
+    "typecheck": "pnpm -r --sort build && pnpm -r --sort typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -24,7 +25,9 @@
     "db:verify": "pnpm --filter @twiggy/db db:verify",
     "db:verify:readonly": "pnpm --filter @twiggy/db db:verify:readonly",
     "dev:api": "pnpm --filter @twiggy/api dev",
-    "dev:web": "pnpm --filter @twiggy/web dev"
+    "dev:web": "pnpm --filter @twiggy/web dev",
+    "eval:intents": "node scripts/evaluate-intents.mjs",
+    "eval:heldout": "node scripts/evaluate-intents.mjs --heldout"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",

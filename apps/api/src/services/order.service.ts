@@ -65,7 +65,6 @@ export interface PlaceOrderInput {
    * Note: a plain `highValueApproved: true` boolean is deliberately NOT accepted.
    */
   highValueApprovalToken?: string;
-  deliveryAddress?: string;
 }
 
 export interface OrderDto {
@@ -97,7 +96,7 @@ export interface OrderDto {
   }>;
 }
 
-const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set(["CONFIRMED", "PREPARING"]);
+const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set(["PLACED", "ACCEPTED", "PREPARING", "CONFIRMED"]);
 
 /** Computes deterministic simulated order status from elapsed time (never overrides CANCELLED). */
 function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date): OrderStatus {
@@ -106,7 +105,8 @@ function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date)
   if (elapsedMinutes >= 35) return "DELIVERED";
   if (elapsedMinutes >= 15) return "OUT_FOR_DELIVERY";
   if (elapsedMinutes >= 5) return "PREPARING";
-  return "CONFIRMED";
+  if (elapsedMinutes >= 1) return "ACCEPTED";
+  return "PLACED";
 }
 
 function safeTimingEqualHex(a: string, b: string): boolean {
@@ -207,6 +207,182 @@ export class OrderService {
    * Revalidates the entire cart server-side, computes authoritative pricing & ETA,
    * invalidates prior confirmations, and creates a new expiring OrderConfirmation.
    */
+  /**
+   * Builds first-party preference memory from a user's recent non-cancelled orders.
+   * Only dish and restaurant history is exposed; delivery addresses and payment data are excluded.
+   */
+  async getPreferenceMemory(auth: AuthContext): Promise<{
+    previousOrders: number;
+    frequentDishes: Array<{ name: string; orders: number; quantity: number }>;
+    recentOrders: Array<{
+      restaurant: string;
+      items: Array<{ name: string; quantity: number }>;
+      status: string;
+      createdAt: string;
+    }>;
+  }> {
+    const orders = await this.db.order.findMany({
+      where: { userId: auth.userId, status: { not: "CANCELLED" } },
+      include: { items: true, restaurant: true },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+
+    const dishCounts = new Map<string, { orders: number; quantity: number }>();
+    for (const order of orders) {
+      const seenInOrder = new Set<string>();
+      for (const item of order.items) {
+        const existing = dishCounts.get(item.dishNameSnapshot) ?? { orders: 0, quantity: 0 };
+        existing.quantity += item.quantity;
+        if (!seenInOrder.has(item.dishNameSnapshot)) {
+          existing.orders += 1;
+          seenInOrder.add(item.dishNameSnapshot);
+        }
+        dishCounts.set(item.dishNameSnapshot, existing);
+      }
+    }
+
+    const frequentDishes = [...dishCounts.entries()]
+      .map(([name, counts]) => ({ name, ...counts }))
+      .sort((a, b) => b.orders - a.orders || b.quantity - a.quantity || a.name.localeCompare(b.name))
+      .slice(0, 5);
+
+    const recentOrders = orders.slice(0, 5).map((order) => ({
+      restaurant: order.restaurant?.name ?? "Unknown restaurant",
+      items: order.items.map((item) => ({
+        name: item.dishNameSnapshot,
+        quantity: item.quantity,
+      })),
+      status: order.status,
+      createdAt: order.createdAt.toISOString(),
+    }));
+
+    return { previousOrders: orders.length, frequentDishes, recentOrders };
+  }
+
+  /**
+   * Marks the newest active preview as prompted only after Genie has actually
+   * generated a customer-facing confirmation request. This marker is persisted
+   * server-side and cannot be forged through client-supplied assistant history.
+   */
+  async markLatestPendingConfirmationPrompted(auth: AuthContext): Promise<string | null> {
+    const now = this.clock();
+    const cart = await this.db.cart.findUnique({
+      where: { userId: auth.userId },
+      include: { items: true },
+    });
+    if (!cart || cart.items.length === 0) return null;
+
+    const confirmations = await this.db.orderConfirmation.findMany({
+      where: {
+        userId: auth.userId,
+        consumedAt: null,
+        invalidatedAt: null,
+        expiresAt: { gt: now },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    });
+    const matching = confirmations.find(
+      (confirmation) =>
+        confirmation.cartId === cart.id && confirmation.cartVersion === cart.version,
+    );
+    if (!matching) return null;
+
+    await this.db.orderConfirmation.updateMany({
+      where: {
+        id: matching.id,
+        userId: auth.userId,
+        consumedAt: null,
+        invalidatedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { promptedAt: now },
+    });
+    return matching.id;
+  }
+
+  /**
+   * Returns a pending confirmation only if Genie has already emitted a
+   * customer-facing confirmation prompt for this still-current cart preview.
+   */
+  async getLatestPendingConfirmationId(auth: AuthContext): Promise<string | null> {
+    const now = this.clock();
+    const confirmations = await this.db.orderConfirmation.findMany({
+      where: {
+        userId: auth.userId,
+        consumedAt: null,
+        invalidatedAt: null,
+        promptedAt: { not: null },
+        expiresAt: { gt: now },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    });
+
+    if (confirmations.length === 0) return null;
+
+    const cart = await this.db.cart.findUnique({
+      where: { userId: auth.userId },
+      include: { items: true },
+    });
+    if (!cart || cart.items.length === 0) return null;
+
+    const matching = confirmations.find(
+      (confirmation) =>
+        confirmation.cartId === cart.id && confirmation.cartVersion === cart.version,
+    );
+    return matching?.id ?? null;
+  }
+
+  /**
+   * Reconstructs a high-value approval token only after the explicit approval
+   * endpoint has recorded its hash. This is server-only orchestration support:
+   * the raw token is never stored or accepted from the LLM/browser chat payload.
+   */
+  async getApprovedHighValueToken(
+    auth: AuthContext,
+    confirmationId: string,
+  ): Promise<string | null> {
+    const now = this.clock();
+    const confirmation = await this.db.orderConfirmation.findFirst({
+      where: { id: confirmationId, userId: auth.userId },
+    });
+    if (
+      !confirmation ||
+      !confirmation.requiresHighValueApproval ||
+      !confirmation.highValueApprovedAt ||
+      !confirmation.highValueApprovalTokenHash ||
+      confirmation.consumedAt !== null ||
+      confirmation.invalidatedAt !== null ||
+      confirmation.expiresAt.getTime() <= now.getTime()
+    ) {
+      return null;
+    }
+
+    const cart = await this.db.cart.findUnique({ where: { userId: auth.userId } });
+    if (
+      !cart ||
+      cart.id !== confirmation.cartId ||
+      cart.version !== confirmation.cartVersion
+    ) {
+      return null;
+    }
+
+    const token = this.computeHighValueApprovalToken({
+      confirmationId: confirmation.id,
+      userId: auth.userId,
+      cartVersion: confirmation.cartVersion,
+      totalPaise: confirmation.totalPaise,
+    });
+    const expectedHash = hashToken(token);
+    if (!safeTimingEqualHex(expectedHash, confirmation.highValueApprovalTokenHash)) {
+      return null;
+    }
+
+    return token;
+  }
+
   async previewOrder(auth: AuthContext): Promise<OrderPreviewDto> {
     const now = this.clock();
     const expiresAt = new Date(now.getTime() + this.confirmationTtlMinutes * 60_000);
@@ -626,13 +802,14 @@ export class OrderService {
             restaurantId: cart.restaurant.id,
             confirmationId: confirmation.id,
             idempotencyKey,
-            status: "CONFIRMED",
+            status: "PLACED",
             subtotalPaise: pricing.subtotalPaise,
             deliveryFeePaise: pricing.deliveryFeePaise,
             taxPaise: pricing.taxPaise,
             totalPaise: pricing.totalPaise,
             etaMinutes: confirmation.etaMinutes,
-            deliveryAddress: input.deliveryAddress ?? null,
+            // Delivery address is trusted profile data; never accept an LLM/MCP override.
+            deliveryAddress: auth.profile.address ?? null,
             items: {
               create: cart.items.map((i) => ({
                 dishId: i.dish.id,
@@ -643,8 +820,8 @@ export class OrderService {
             },
             events: {
               create: {
-                status: "CONFIRMED",
-                note: "Order confirmed and sent to restaurant.",
+                status: "PLACED",
+                note: "Order placed and submitted to the restaurant.",
               },
             },
           },

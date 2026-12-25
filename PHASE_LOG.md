@@ -178,3 +178,77 @@ Stopped before Phase 2 until Phase 1 acceptance criteria are verified.
 
 ### Verification Status
 - Agent terminal remains blocked by missing `powershell` in `%PATH%`; user runs `pnpm install`, `pnpm typecheck`, `pnpm --filter @twiggy/web test`, and `pnpm build` locally.
+
+
+---
+
+## Competition Hardening Addendum — 2026-12-24
+
+The original phase entries above preserve the chronological development log. The following is the current verified state and supersedes older "pending" or "not started" status notes in those historical entries.
+
+### Phase 1–4 verification
+- CI now downloads the official archive, checks its SHA-256, audits the dataset and seeds a clean PostgreSQL 16 service.
+- The API, database and web workspace typechecks/builds from a clean checkout.
+- REST, domain, AI, chat and official MCP SDK tests pass.
+- Account creation/login/profile/logout, cart editing, order preview/placement, order status streaming/cancellation and evaluator onboarding passed Chromium E2E against the production builds and isolated PostgreSQL.
+- The required order states are `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`.
+- MCP server tests exercise both local stateful sessions and serverless stateless requests.
+
+### Phase 5 security and browser hardening
+- All eight supplied prompt-injection records are covered as untrusted tool data.
+- Recommendation-level safety checks scan dish names in the assistant reply against the official dataset; cart-level checks remain authoritative.
+- CORS allows only the exact configured production origin, localhost development origins and this project's generated Vercel preview hosts.
+- The clean CI workflow passes unit/integration tests, Chromium E2E and lint.
+
+### Phase 6 evaluation
+- The live evaluation runner is implemented at `scripts/evaluate-intents.mjs`.
+- Run `pnpm eval:test` for deterministic evaluator safety self-tests.
+- Run `pnpm eval:intents --count 25` or `pnpm eval:intents --all` only against a running Gemini-enabled API.
+- No live intent success scores or cost totals have been claimed yet. They must come from the real run and be committed in `docs/EVAL_RESULTS.md` and `docs/eval-results.json`.
+
+### Phase 7 deployment and submission
+- The Vercel web/API projects and separate Production/Preview environment variables are configured.
+- An isolated Neon preview branch `twiggy-genie-hardening` (`br-bold-shape-biq2gj5g`) contains the account/profile and order-lifecycle migrations. The Production Neon branch remains unchanged.
+- Vercel returned a free-tier deployment API quota error (more than 100 deployments in the daily window; 24-hour retry). Existing READY deployments point to older commits and are not considered the final deployment.
+- No `GEMINI_API_KEY` exists in the API project's Vercel environment inventory. A newly rotated key must be added as a Sensitive variable for Production and Preview directly in Vercel settings. Do not paste the key into GitHub or this chat.
+- PR #1 remains draft on `agent/competition-hardening`; `main` has not been changed.
+
+### Latest full CI evidence
+- Workflow run: `51623412440` (run 177).
+- Job: `159564626451`.
+- Verified source commit: `0fa40eb07e5e6419550e8a9ea9fa469e53d91db1`.
+- Result: dataset audit, evaluator self-test, Prisma generation, database migration/seed, typecheck, unit/integration tests, production builds, Chromium E2E and lint all passed.
+
+### M5 Address Integrity Addendum — 2026-12-24
+- Removed `deliveryAddress` from the REST place-order schema, Genie `place_order` schema and MCP `place_order` input schema.
+- REST payloads are strict and reject unexpected delivery-address fields.
+- `OrderService.placeOrder` snapshots only `AuthContext.profile.address`; it does not read a request/tool argument for the destination.
+- Regression coverage verifies an override attempt returns HTTP 400 and the resulting order retains the saved profile address.
+
+
+### Phase 7 Vercel Runtime Entrypoint Diagnosis — 2026-12-24
+- A public smoke request to the current API Preview alias returns HTTP 500 before `/health` reaches Fastify.
+- Vercel runtime logs identify the cause: its Node.js runtime loads `apps/api/src/server.js` as the function entrypoint and rejects the module because the deployed commit has no default request handler.
+- Added a default Node.js `IncomingMessage`/`ServerResponse` handler to `apps/api/src/server.ts`. It lazily builds and caches one Fastify instance per warm function and forwards requests through the underlying Node server; local `pnpm start`/development startup remains available.
+- Added `apps/api/tests/vercel-entry.test.ts` to assert the function export exists.
+- The existing Preview deployment is still on commit `0fa40eb…`; the handler fix is in source but not yet deployed. Vercel previously reported a daily deployment quota error. The public smoke remains visible but non-blocking until a fresh deployment can be created.
+
+### Latest Full Local CI Run — 2026-12-24
+- Workflow run: `51627892842` (run 238), job `159579646032`.
+- Branch head: `e3cd7a0c2a913130aae1ab94d6dfa1260f3fe8dc`.
+- Passed: official dataset checksum/audit; evaluator recommendation-safety self-test; Prisma generation; isolated PostgreSQL migration/seed; TypeScript check; API/domain/MCP/chat tests; production builds; Playwright Chromium browser E2E (account/profile/location consent, cart edits, preview, placement, live tracking/cancel, evaluator onboarding); lint.
+- The public API smoke returned HTTP 500 from the old deployed Preview alias, before route handling. Runtime logs showed the old deployment's missing default Node handler. The source now exports a default Vercel handler and CI tests its presence, but a new Vercel deployment is still required to verify it publicly.
+
+### Latest Full Local CI Run — 2026-12-24 (Run 244)
+- Workflow run: `51628380150`, job `159581318138`.
+- Verified source commit: `77bcb5fec7c6e94505b663b8f0f8a03a920d2b0c`.
+- Passed: dataset checksum/audit, evaluator recommendation-safety self-test, Prisma generation, isolated PostgreSQL migration/seed, typecheck, unit/integration tests, production builds, Chromium browser E2E and lint.
+- The API has an explicit Vercel Node handler export; a dedicated API test asserts the default export exists, and standalone startup is disabled under `VERCEL=1`.
+- The external API Preview smoke still returns HTTP 500 from the older deployed commit `0fa40eb…`, whose runtime lacks the handler. The smoke step is temporarily non-blocking and visibly failed in logs. A fresh Vercel deployment of the current branch is still required.
+
+### M4/M5 High-Value Agent Consent — 2026-12-24
+- Added server-side lookup of a high-value approval only when the current authenticated user's pending confirmation has a stored approval timestamp and hash, is unexpired/unconsumed/uninvalidated, and the cart id/version still match.
+- The API reconstructs the HMAC bound to `confirmationId`, `userId`, `cartVersion` and `totalPaise`, hashes it and timing-safely compares with the stored approval hash before passing the token to the tool executor.
+- The raw token is never passed to the model or sent in chat SSE. No client-supplied boolean/token is trusted.
+- Regression test covers preview → bare yes (must fail) → explicit high-value approve endpoint (representing the CartPanel button) → separate second yes (must place order).
+- Verified by full CI run `51629311696`, job `159584410439`.

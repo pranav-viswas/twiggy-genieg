@@ -204,3 +204,12 @@ All 120 restaurant descriptions were read line-by-line. **Exactly 8 restaurants*
 | `Fish Fry` allergens | Not mentioned | `allergens: []` (no `"fish"` tag) | Preserve raw data; document limitation transparently |
 | Overnight `open_hours` | Not mentioned | 12 restaurants have `18:00-02:00` | Handle midnight wrap-around when evaluating hours |
 | Delivery fields | Mentions ETA = `prep_minutes` + travel from `lat`/`lng` | No `delivery_fee` or `delivery_radius_km` fields exist | Define explicit deterministic fee & Haversine ETA formula |
+
+
+## 10. City-only Evaluation Coordinates and ETA Fallback
+
+The 40 evaluation profiles provide a city but no customer address or coordinates. The API intentionally preserves `address`, `lat` and `lng` as null for those evaluation users; it does not invent a postal address.
+
+For deterministic ETA simulation only, `estimateDeliveryEta()` falls back to `CITY_CENTER_COORDS[city]` in `packages/shared/src/constants.ts`. These fixed city-center points are synthetic simulation destinations—not real delivery addresses or claims about a test user's location. If a registered customer provides explicit coordinates, those coordinates take precedence.
+
+The shared rules test verifies that a city-only ETA exactly matches the ETA calculated using that city's explicit simulation point.

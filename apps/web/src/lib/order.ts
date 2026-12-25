@@ -7,7 +7,7 @@ async function request<T>(path: string, token: string, init?: RequestInit): Prom
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
-      "Content-Type": "application/json",
+      ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
       Authorization: `Bearer ${token}`,
       ...(init?.headers ?? {}),
     },
@@ -86,16 +86,20 @@ export async function approveHighValue(
   return { approvalToken: res.approvalToken ?? res.token ?? "" };
 }
 
+export interface PlaceOrderResult {
+  order: OrderDto;
+  replayed: boolean;
+}
+
 export async function placeOrder(
   token: string,
   confirmationId: string,
   idempotencyKey: string,
   highValueApprovalToken?: string,
-  deliveryAddress?: string,
-): Promise<OrderDto> {
-  return request<OrderDto>("/api/orders", token, {
+): Promise<PlaceOrderResult> {
+  return request<PlaceOrderResult>("/api/orders", token, {
     method: "POST",
-    body: JSON.stringify({ confirmationId, idempotencyKey, highValueApprovalToken, deliveryAddress }),
+    body: JSON.stringify({ confirmationId, idempotencyKey, highValueApprovalToken }),
   });
 }
 
@@ -108,4 +112,90 @@ export async function cancelOrder(token: string, id: string, reason?: string): P
     method: "POST",
     body: JSON.stringify(reason ? { reason } : {}),
   });
+}
+export interface LiveOrderStatus {
+  orderId: string;
+  status: string;
+  etaMinutes: number;
+  events: Array<{ status: string; note: string | null; createdAt: string }>;
+  updatedAt: string;
+}
+
+/**
+ * Connects to the authenticated order-status SSE stream. The API closes each stream
+ * before the hosting function timeout; this helper reconnects until the order is final
+ * or the caller aborts.
+ */
+export async function streamOrderUpdates(
+  token: string,
+  orderId: string,
+  signal: AbortSignal,
+  onUpdate: (update: LiveOrderStatus) => void,
+): Promise<void> {
+  const terminal = new Set(["DELIVERED", "CANCELLED"]);
+  while (!signal.aborted) {
+    const response = await fetch(
+      `${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/stream`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+        cache: "no-store",
+        signal,
+      },
+    );
+    if (!response.ok) {
+      let message = `Live tracking failed with status ${response.status}.`;
+      try {
+        const body = (await response.json()) as { error?: { message?: string } };
+        message = body.error?.message ?? message;
+      } catch {
+        // Keep the safe status-based message.
+      }
+      throw new ApiClientError(response.status, "TRACKING_FAILED", message);
+    }
+    if (!response.body) throw new ApiClientError(502, "TRACKING_STREAM_MISSING", "Live tracking stream was empty.");
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finished = false;
+    try {
+      while (!finished && !signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary >= 0) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const eventName = frame.split("\n").find((line) => line.startsWith("event: "))?.slice(7);
+          const dataLine = frame.split("\n").find((line) => line.startsWith("data: "));
+          if (eventName === "order_status" && dataLine) {
+            const update = JSON.parse(dataLine.slice(6)) as LiveOrderStatus;
+            onUpdate(update);
+            if (terminal.has(update.status)) {
+              finished = true;
+              break;
+            }
+          } else if (eventName === "tracking_error" && dataLine) {
+            throw new Error("Live tracking temporarily disconnected.");
+          }
+          boundary = buffer.indexOf("\n\n");
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
+    if (signal.aborted || finished) return;
+    // Vercel closes an SSE response before the function timeout; reconnect to continue
+    // receiving status changes for long-running orders.
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 750);
+      signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        resolve();
+      }, { once: true });
+    });
+  }
 }

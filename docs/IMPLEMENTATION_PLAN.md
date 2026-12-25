@@ -1,99 +1,109 @@
-# Twiggy Genie — Phase-by-Phase Implementation Plan (`Phase 0`)
+# Twiggy Genie — Phase-by-Phase Implementation Plan
 
-Each phase has clear deliverables and objective **Acceptance Criteria**. We will not move to the next phase until the current phase is tested and approved.
+This plan is the active delivery checklist for the 2026 competition brief. Status is updated from CI, integration tests and browser evidence—not from code being written alone.
 
----
+## Phase 0 — Requirements and dataset audit
+**Status: Complete.**
 
-## Phase 0 — Requirements, Dataset & Architecture Audit *(Current)*
-- **Status:** Complete — all 6 dataset files inspected directly and documented in `docs/DATASET_AUDIT.md`.
-- **Deliverables:** `docs/DATASET_AUDIT.md`, `docs/REQUIREMENTS_TRACEABILITY.md`, `docs/ARCHITECTURE_DRAFT.md`, `docs/IMPLEMENTATION_PLAN.md`, `PROJECT_STATUS.md`, `PHASE_LOG.md`.
-- **Gate to exit:** Human review & approval of Phase 0 findings and unresolved decisions (LLM provider, exact ETA/delivery-fee formula, `intents.json` `id: 6` policy).
+Deliverables:
+- Official dataset integrity and record inventory.
+- Dataset anomaly and prompt-injection audit.
+- Architecture and requirements traceability.
 
----
+Exit evidence: 120 restaurants, 3,000 dishes, 40 intents and 13 unique request templates documented; SHA-256 dataset integrity check runs in CI.
 
-## Phase 1 — Dataset Verification, Monorepo & Database Foundation
-- **Goal:** Scaffold clean `pnpm` TypeScript monorepo (`apps/api`, `apps/web`, `packages/db`, `packages/shared`), verify real dataset, design final Prisma 7 schema, and seed PostgreSQL.
-- **Key tasks:**
-  - Run `scripts/audit-dataset.mjs` against real extracted files; finalize `docs/DATASET_AUDIT.md`.
-  - Initialize Git repo, `.gitignore`, `.env.example` (placeholders only).
-  - Configure Prisma 7 schema (`prisma.config.ts`) matching real dataset fields (incl. spice `0–5`, `allergenInfoStatus`, untrusted descriptions).
-  - Write idempotent seed script (`120` restaurants, `3,000` dishes, `40` sample intents fixture).
-- **Acceptance criteria:**
-  - `pnpm build` & `pnpm typecheck` succeed across workspaces.
-  - DB migrations apply cleanly; seed script runs twice with zero duplicates and matches verified counts.
+## Phase 1 — Monorepo, Prisma schema and database foundation
+**Status: Verified.**
 
----
+Deliverables:
+- pnpm workspace, TypeScript, lint and formatting configuration.
+- Prisma schema/migrations, seed and read-only verifier.
+- Shared domain schemas and pricing/ETA/safety functions.
 
-## Phase 2 — Twiggy Commerce API & Core Safety Engine
-- **Goal:** Build Fastify 5 API with Zod v4 validation, Bearer auth, `POST /api/eval/token`, and all domain services with strict safety invariants.
-- **Key tasks:**
-  - `AuthService` (hashed tokens, `POST /api/eval/token` supporting `veg`, `jain`, `eggetarian`, `nonveg`).
-  - `PolicyService` (diet enforcement, fail-safe missing allergens, closed-restaurant guard, spice `0–5`).
-  - `CatalogService` (discovery, filters, exact-restaurant-name miss handling — no silent substitution).
-  - `CartService` (user-scoped cart, `version` increment, automatic confirmation invalidation).
-  - `PricingService` (integer paise math, taxes, fees, ETA).
-  - `OrderService` (preview, transactional `place_order`, idempotency key, ₹2,000 approval gate, simulated lifecycle, cancel).
-- **Acceptance criteria:**
-  - Vitest suite passes covering all `SEC-01` through `SEC-12` rules and `EVAL-01` through `EVAL-03`.
-  - Zero cross-user leakage in IDOR tests.
+Exit evidence: clean CI migrates and seeds an isolated PostgreSQL service, checks type safety, tests and builds the workspaces.
 
----
+## Phase 2 — Commerce API and deterministic safety engine
+**Status: Verified.**
 
-## Phase 3 — Remote Streamable HTTP MCP Server
-- **Goal:** Expose the exact 8 MCP tools over `/mcp` using Streamable HTTP transport and Bearer auth.
-- **Exact tools:** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
-- **Key tasks:**
-  - Verify official MCP TypeScript SDK Streamable HTTP integration with Fastify 5.
-  - Mount Bearer-authenticated `/mcp` endpoint attaching verified `auth.userId`.
-  - Register all 8 tools calling the exact same domain services as REST.
-- **Acceptance criteria:**
-  - Official MCP client test connects remotely over HTTP with token from `POST /api/eval/token`, lists all 8 exact tool names, and completes a full search → menu → cart → preview → place → track/cancel journey.
-  - Unauthenticated requests return `401`.
+Deliverables:
+- Auth/evaluation-token endpoints, catalogue, menus, cart and orders.
+- Rating, cuisine, official restaurant price band (1–3), dish-type, spice, budget and ETA filtering, exposed in REST, MCP and the Discovery panel.
+- User isolation, unknown-allergen fail-safe, closed-restaurant block.
+- Integer-paise totals, ₹30 delivery, cart-version confirmations, idempotent placement and >₹2,000 HMAC approval.
+- Required simulated order status lifecycle.
 
----
+Exit evidence: REST and domain integration tests pass in CI, including cart tampering/IDOR/high-value/lifecycle cases.
 
-## Phase 4 — Twiggy Genie Web Application (Next.js 16)
-- **Goal:** Build a polished, responsive Next.js web app with streaming AI chat, visible tool traces, live cart, and explicit order preview/confirmation.
-- **Key tasks:**
-  - Streaming `/api/chat` route calling LLM with tool calling against MCP/services.
-  - Chat UI with streaming markdown responses and collapsible **tool execution trace cards**.
-  - Live cart panel synced from authoritative API state.
-  - Explicit Order Preview modal/card (showing breakdown, allergen/diet badges, ₹2,000 extra approval checkbox when required, and Confirm button).
-  - Order tracking/cancellation view.
-- **Acceptance criteria:**
-  - End-to-end flow works smoothly in browser on desktop and mobile widths.
-  - AI cannot place an order without the user triggering explicit confirmation.
+## Phase 3 — Remote MCP server
+**Status: Public Preview verified by the full eight-tool order lifecycle smoke (run #299).**
 
----
+Deliverables:
+- Official Streamable HTTP server on `/mcp`.
+- Exact tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+- Bearer authentication and user-bound stateful sessions.
+- Stateless per-request mode for Vercel with PostgreSQL-persisted commerce state.
 
-## Phase 5 — Testing, Hardening & Prompt-Injection Defense
-- **Goal:** Add Playwright E2E tests and adversarial security tests.
-- **Key tasks:**
-  - Playwright E2E tests covering natural-language ordering, tool trace rendering, cart live update, preview confirmation, high-value gate, and cancellation.
-  - Adversarial tests for real prompt-injection strings found in the dataset.
-  - Rate limiting, clean error responses, no secret leaks, structured logging (redacting tokens).
-- **Acceptance criteria:**
-  - All Vitest unit/integration tests and Playwright E2E tests pass cleanly.
+Exit evidence: official MCP SDK tests cover stateful and stateless client flows, all tools, auth, ownership and high-value approval.
 
----
+Remaining: rerun after the single final deployment so the latest branch code and environment are loaded; the existing Preview alias passed health, token, stateless MCP and a full search-to-cancel journey after the Preview database migration repair.
 
-## Phase 6 — Evaluation Harness Run (40 Sample Intents)
-- **Goal:** Run a real evaluation against all 40 dataset sample intents using fresh `POST /api/eval/token` users.
-- **Key tasks:**
-  - Automated eval script recording constraint satisfaction, safety violations (must be `0`), tool call sequences, latency, and failures.
-  - Document genuine results in `docs/EVAL_RESULTS.md` and fix defects surfaced.
-- **Acceptance criteria:**
-  - `0` diet/allergen violations, `0` unauthorized orders, `0` prompt-injection compromises.
-  - Real metrics committed (no fabricated scores).
+## Phase 4 — Genie web app and agent
+**Status: CI browser E2E passed; model guidance and evaluation diagnostics hardened; live Gemini chat/evaluation pending.**
 
----
+Deliverables:
+- Next.js responsive landing, sign-up, login, onboarding and chat.
+- Gemini streaming and visible tool traces.
+- Cart add, exact quantity edits/removal, preview, confirmation, order placement.
+- Separate affirmative turn for agent-driven placement.
+- Order-history preference memory and live tracking updates.
 
-## Phase 7 — Deployment, Documentation & Submission Polish
-- **Goal:** Deploy live services, finalize docs, and prepare for technical walkthrough.
-- **Key tasks:**
-  - Deploy PostgreSQL (Neon), `apps/api` (Railway/Render), and `apps/web` (Vercel).
-  - Smoke-test live `POST /api/eval/token` + `/mcp` + Web UI.
-  - Finalize `README.md`, `ARCHITECTURE.md`, AI usage log, safe test credentials, and `.env.example`.
-- **Acceptance criteria:**
-  - Public GitHub repo has genuine history and zero secrets.
-  - Live URLs respond and pass end-to-end smoke checks.
+Exit evidence: Playwright production-build E2E passes account, cart, preview/place, tracking/cancellation and evaluation onboarding. API/chat tests pass.
+
+Remaining: live Gemini browser chat and multi-turn scenarios require the rotated API key.
+
+## Phase 5 — Security, adversarial tests and browser hardening
+**Status: Verified in GitHub Actions runs #299/#300: Postgres migration/seed, unit/integration tests, builds, browser E2E and lint passed.**
+
+Deliverables:
+- Dataset prompt-injection regression tests.
+- Recommendation-level and cart-level safety checks.
+- Strict CORS allowlist for the web production host and this project's Vercel previews.
+- Password hashing, bearer-token hashing/revocation, log redaction, rate limits.
+- Production-build Chromium E2E.
+
+Exit evidence: latest full CI passed all unit/integration, browser E2E and lint stages.
+
+## Phase 6 — Evaluation on sample intents
+**Status: Expanded harness and self-tests complete; live official and held-out runs pending.**
+
+Deliverables:
+- Run `pnpm eval:intents --count 25`, then `pnpm eval:intents --all` for the official 40-intent suite.
+- Run `pnpm eval:heldout` for the separate 30-prompt Hinglish/adversarial/constraint suite.
+- Task success, failed expectation checks, safety violations, unsupported dish claims, tool calls/errors, average/p95 latency, token usage, estimated cost and cost per successful task.
+- Per-intent and unique-template metrics, saved to `docs/EVAL_RESULTS.md` and `docs/eval-results.json`.
+
+Exit gate:
+- A real Gemini-backed run against the deployed API.
+- At least 25 intents; preferably all 40.
+- Zero unsafe recommendations, diet/allergen violations and unauthorized orders.
+- Fix failures and rerun; do not fabricate scores.
+
+## Phase 7 — Deployment and competition submission
+**Status: Preview migration and public MCP lifecycle verified; one batched production/preview deployment and live Gemini evaluation remain.**
+
+Deliverables:
+- Vercel web/API Preview deployments backed by the isolated Neon preview branch.
+- Public health/auth/MCP/chat smoke tests.
+- Production database migration and deployment.
+- README, architecture, run instructions and actual evaluation results.
+- Technical walkthrough/demo path.
+
+Current external blockers:
+- Vercel previously reported its free-tier daily deployment limit exceeded. No deployments were created during code changes or verification; deployment is intentionally batched once.
+- The Gemini key is present as a sensitive Production-only environment variable and was independently validated against Google's API. The running API predates that environment update; the final deployment must load it. Rotate the exposed key before the final release and never place it in Git or logs.
+- Live Gemini browser chat/streaming, official 40-intent evaluation, the separate 30-prompt held-out run and production deployment verification remain release gates.
+- The Preview Neon child branch is repaired; production database schema and `main` remain unchanged.
+
+## Release discipline
+
+The hardening work stays on `agent/competition-hardening` and PR #1 remains draft. Do not merge into `main` or change production database schema until preview deployment, MCP verification and live evaluation have passed and the user approves the release.

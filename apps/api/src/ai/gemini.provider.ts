@@ -1,4 +1,4 @@
-import { GoogleGenAI, type Content, type FunctionCall, type Part } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, type Content, type FunctionCall, type Part } from "@google/genai";
 import {
   LlmProviderError,
   type ConversationMessage,
@@ -6,12 +6,19 @@ import {
   type LlmGenerateOutput,
   type LlmProvider,
   type LlmStreamChunk,
+  type LlmTokenUsage,
   type ToolCallRequest,
 } from "./types.js";
 
 export interface GeminiStreamChunkLike {
   text?: string;
   functionCalls?: FunctionCall[];
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
+    cachedContentTokenCount?: number;
+  };
   candidates?: Array<{
     finishReason?: string;
     content?: {
@@ -30,7 +37,12 @@ export interface GeminiClientLike {
       model: string;
       contents: Content[];
       config?: {
+        abortSignal?: AbortSignal;
         systemInstruction?: string;
+        thinkingConfig?: {
+          includeThoughts?: boolean;
+          thinkingLevel?: ThinkingLevel;
+        };
         tools?: Array<{
           functionDeclarations: Array<{
             name: string;
@@ -43,12 +55,23 @@ export interface GeminiClientLike {
       text?: string;
       functionCalls?: FunctionCall[];
       candidates?: Array<{ finishReason?: string }>;
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        thoughtsTokenCount?: number;
+        cachedContentTokenCount?: number;
+      };
     }>;
     generateContentStream?(params: {
       model: string;
       contents: Content[];
       config?: {
+        abortSignal?: AbortSignal;
         systemInstruction?: string;
+        thinkingConfig?: {
+          includeThoughts?: boolean;
+          thinkingLevel?: ThinkingLevel;
+        };
         tools?: Array<{
           functionDeclarations: Array<{
             name: string;
@@ -65,12 +88,14 @@ export interface GeminiProviderOptions {
   apiKey?: string;
   model?: string;
   defaultTimeoutMs?: number;
+  /** Maximum wait for the first streamed chunk before retrying the request. */
+  firstChunkTimeoutMs?: number;
   /** Optional injected SDK client for isolated unit tests (no real API key/network needed). */
   client?: GeminiClientLike;
 }
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_GEMINI_MODEL = "gemini-helium";
+const DEFAULT_TIMEOUT_MS = 180_000;
 
 /**
  * Converts provider-independent messages into Gemini `Content[]`.
@@ -139,16 +164,49 @@ export function toGeminiContents(messages: ConversationMessage[]): Content[] {
   return contents;
 }
 
+function mapUsageMetadata(usage?: {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  cachedContentTokenCount?: number;
+}): LlmTokenUsage | undefined {
+  if (!usage) return undefined;
+  return {
+    inputTokens: usage.promptTokenCount ?? 0,
+    outputTokens: usage.candidatesTokenCount ?? 0,
+    thoughtTokens: usage.thoughtsTokenCount ?? 0,
+    cachedInputTokens: usage.cachedContentTokenCount ?? 0,
+  };
+}
+
 function mapProviderError(err: unknown, providerName: string): LlmProviderError {
   if (err instanceof LlmProviderError) return err;
 
-  const status =
-    typeof err === "object" && err !== null && "status" in err
-      ? (err as { status?: unknown }).status
-      : undefined;
+  const errorObject = typeof err === "object" && err !== null
+    ? (err as { status?: unknown; statusCode?: unknown; code?: unknown })
+    : undefined;
+  const statusValue = errorObject?.status ?? errorObject?.statusCode;
+  const status = typeof statusValue === "number" ? statusValue : Number(statusValue);
   const rawMessage = err instanceof Error ? err.message : String(err);
   const lower = rawMessage.toLowerCase();
 
+  if (
+    status === 503 ||
+    status === 502 ||
+    status === 504 ||
+    lower.includes("service unavailable") ||
+    lower.includes("temporarily unavailable") ||
+    lower.includes("high demand") ||
+    lower.includes('"status": "unavailable"') ||
+    lower.includes('"status":"unavailable"')
+  ) {
+    return new LlmProviderError(
+      "PROVIDER_UNAVAILABLE",
+      "Gemini is temporarily unavailable due to high demand. Please retry shortly.",
+      providerName,
+      true,
+    );
+  }
   if (status === 429 || lower.includes("rate limit") || lower.includes("resource_exhausted")) {
     return new LlmProviderError(
       "RATE_LIMITED",
@@ -157,7 +215,7 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
       true,
     );
   }
-  if (status === 404 || lower.includes("model not found") || lower.includes("not supported")) {
+  if (status === 404 || lower.includes("model not found") || lower.includes("not supported") || lower.includes("not found")) {
     return new LlmProviderError(
       "MODEL_UNAVAILABLE",
       "Configured Gemini model is unavailable.",
@@ -183,6 +241,39 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
   );
 }
 
+/** Logs only sanitized provider diagnostics; prompts, request bodies and credentials are never logged. */
+export function sanitizeProviderErrorMessage(rawMessage: string): string {
+  return rawMessage
+    .replace(/\bAIza[A-Za-z0-9_-]{20,}\b/g, "[redacted-api-key]")
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\s]+/gi, "$1[redacted]")
+    .replace(/(api[_-]?key|authorization|access[_-]?token)(\s*[:=]\s*)[^\s,;]+/gi, "$1$2[redacted]")
+    .replace(/https?:\/\/[^\s]+/gi, "[redacted-url]")
+    .replace(/\s+/g, " ")
+    .slice(0, 240);
+}
+
+/** Logs only sanitized provider diagnostics; prompts, request bodies and credentials are never logged. */
+function logProviderFailure(err: unknown, model: string): void {
+  if (process.env.NODE_ENV === "test") return;
+
+  const errorObject = typeof err === "object" && err !== null
+    ? (err as { name?: unknown; status?: unknown; statusCode?: unknown; code?: unknown })
+    : undefined;
+  const statusValue = errorObject?.status ?? errorObject?.statusCode;
+  const status = typeof statusValue === "number" ? statusValue : Number(statusValue);
+  const rawMessage = err instanceof Error ? err.message : String(err);
+
+  console.error("[twiggy:gemini] provider_request_failed", {
+    model,
+    name: typeof errorObject?.name === "string" ? errorObject.name : (err instanceof Error ? err.name : "UnknownError"),
+    status: Number.isFinite(status) ? status : null,
+    code: typeof errorObject?.code === "string" || typeof errorObject?.code === "number"
+      ? errorObject.code
+      : null,
+    message: sanitizeProviderErrorMessage(rawMessage),
+  });
+}
 /**
  * Gemini adapter using the official `@google/genai` SDK (`ai.models.generateContent`).
  * Reads GEMINI_API_KEY and GEMINI_MODEL from options/env — never hardcoded or exposed.
@@ -191,11 +282,13 @@ export class GeminiProvider implements LlmProvider {
   public readonly name = "gemini";
   private readonly model: string;
   private readonly defaultTimeoutMs: number;
+  private readonly firstChunkTimeoutMs: number;
   private readonly client: GeminiClientLike;
 
   constructor(options: GeminiProviderOptions = {}) {
     this.model = options.model?.trim() || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.firstChunkTimeoutMs = options.firstChunkTimeoutMs ?? 25_000;
 
     if (options.client) {
       this.client = options.client;
@@ -219,11 +312,23 @@ export class GeminiProvider implements LlmProvider {
     const timeoutMs = input.timeoutMs ?? this.defaultTimeoutMs;
     const contents = toGeminiContents(input.messages);
 
+    const abortController = new AbortController();
+    const onAbort = () => abortController.abort(input.signal?.reason);
+    if (input.signal?.aborted) {
+      throw new LlmProviderError("TIMEOUT", "Gemini request was cancelled.", this.name, true);
+    }
+    input.signal?.addEventListener("abort", onAbort, { once: true });
+
     const requestPromise = this.client.models.generateContent({
       model: this.model,
       contents,
       config: {
+        abortSignal: abortController.signal,
         systemInstruction: input.systemInstruction,
+        thinkingConfig: {
+          includeThoughts: false,
+          thinkingLevel: ThinkingLevel.LOW,
+        },
         tools:
           input.tools.length > 0
             ? [
@@ -245,6 +350,7 @@ export class GeminiProvider implements LlmProvider {
         requestPromise,
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(() => {
+            abortController.abort();
             reject(
               new LlmProviderError(
                 "TIMEOUT",
@@ -270,11 +376,14 @@ export class GeminiProvider implements LlmProvider {
         text: response.text ?? null,
         toolCalls,
         finishReason: response.candidates?.[0]?.finishReason,
+        usage: mapUsageMetadata(response.usageMetadata),
       };
     } catch (err) {
+      logProviderFailure(err, this.model);
       throw mapProviderError(err, this.name);
     } finally {
       if (timer) clearTimeout(timer);
+      input.signal?.removeEventListener("abort", onAbort);
     }
   }
 
@@ -303,48 +412,169 @@ export class GeminiProvider implements LlmProvider {
 
     const timeoutMs = input.timeoutMs ?? this.defaultTimeoutMs;
     const contents = toGeminiContents(input.messages);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
+    const timeoutError = new LlmProviderError(
+      "TIMEOUT",
+      `Gemini stream timed out after ${timeoutMs}ms.`,
+      this.name,
+      true,
+    );
+
+    let activeAbortController: AbortController | undefined;
+    let overallTimedOut = false;
+    let rejectTimeout: (reason?: unknown) => void = () => undefined;
+    let rejectAbort: (reason?: unknown) => void = () => undefined;
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      rejectTimeout = reject;
+    });
+    const abortPromise = new Promise<never>((_resolve, reject) => {
+      rejectAbort = reject;
+    });
+
+    const onAbort = () => {
+      activeAbortController?.abort(input.signal?.reason);
+      rejectAbort(input.signal?.reason ?? new Error("Gemini stream was cancelled."));
+    };
+    input.signal?.addEventListener("abort", onAbort, { once: true });
+
+    const overallTimer = setTimeout(() => {
+      overallTimedOut = true;
+      activeAbortController?.abort(timeoutError);
+      rejectTimeout(timeoutError);
     }, timeoutMs);
 
+    let iterator: AsyncIterator<GeminiStreamChunkLike> | undefined;
+    let firstResult: IteratorResult<GeminiStreamChunkLike> | undefined;
+    let completed = false;
+
     try {
-      const stream = await this.client.models.generateContentStream({
-        model: this.model,
-        contents,
-        config: {
-          systemInstruction: input.systemInstruction,
-          tools:
-            input.tools.length > 0
-              ? [
-                  {
-                    functionDeclarations: input.tools.map((tool) => ({
-                      name: tool.name,
-                      description: tool.description,
-                      parametersJsonSchema: tool.parametersJsonSchema,
-                    })),
-                  },
-                ]
-              : undefined,
-        },
-      });
+      // Each first-chunk attempt has its own AbortController and deadline. A
+      // timed-out request is cancelled client-side before retrying. The overall
+      // deadline still bounds the entire response, so retries cannot keep a
+      // serverless request open indefinitely.
+      let retryCount = 0;
+      while (!iterator) {
+        if (input.signal?.aborted) return;
 
-      let finishReason: string | undefined;
-
-      for await (const chunk of stream) {
-        if (input.signal?.aborted) {
-          return;
-        }
-        if (timedOut) {
-          throw new LlmProviderError(
+        const attemptController = new AbortController();
+        activeAbortController = attemptController;
+        let rejectAttemptTimeout: (reason?: unknown) => void = () => undefined;
+        const attemptTimeoutPromise = new Promise<never>((_resolve, reject) => {
+          rejectAttemptTimeout = reject;
+        });
+        const attemptTimeoutMs = Math.max(1, Math.min(
+          this.firstChunkTimeoutMs,
+          timeoutMs,
+        ));
+        const attemptTimer = setTimeout(() => {
+          const firstChunkTimeout = new LlmProviderError(
             "TIMEOUT",
-            `Gemini stream timed out after ${timeoutMs}ms.`,
+            `Gemini did not begin streaming within ${attemptTimeoutMs}ms.`,
             this.name,
             true,
           );
+          attemptController.abort(firstChunkTimeout);
+          rejectAttemptTimeout(firstChunkTimeout);
+        }, attemptTimeoutMs);
+
+        let attemptIterator: AsyncIterator<GeminiStreamChunkLike> | undefined;
+        try {
+          const stream = await Promise.race([
+            this.client.models.generateContentStream({
+              model: this.model,
+              contents,
+              config: {
+                abortSignal: attemptController.signal,
+                systemInstruction: input.systemInstruction,
+                thinkingConfig: {
+                  includeThoughts: false,
+                  thinkingLevel: ThinkingLevel.LOW,
+                },
+                tools:
+                  input.tools.length > 0
+                    ? [
+                        {
+                          functionDeclarations: input.tools.map((tool) => ({
+                            name: tool.name,
+                            description: tool.description,
+                            parametersJsonSchema: tool.parametersJsonSchema,
+                          })),
+                        },
+                      ]
+                    : undefined,
+              },
+            }),
+            attemptTimeoutPromise,
+            timeoutPromise,
+            abortPromise,
+          ]);
+
+          attemptIterator = stream[Symbol.asyncIterator]();
+          firstResult = await Promise.race([
+            attemptIterator.next(),
+            attemptTimeoutPromise,
+            timeoutPromise,
+            abortPromise,
+          ]);
+          iterator = attemptIterator;
+        } catch (err) {
+          clearTimeout(attemptTimer);
+          if (input.signal?.aborted) return;
+          if (overallTimedOut) throw timeoutError;
+
+          const providerError = mapProviderError(err, this.name);
+          // The overall request deadline is handled above. Any provider-level
+          // timeout during first-chunk acquisition is retryable, just like 429/5xx.
+          const retryable =
+            providerError.code === "PROVIDER_UNAVAILABLE" ||
+            providerError.code === "RATE_LIMITED" ||
+            providerError.code === "TIMEOUT";
+
+          if (!retryable || retryCount >= 4) {
+            throw providerError;
+          }
+
+          attemptController.abort(providerError);
+          if (attemptIterator?.return) {
+            void Promise.resolve(attemptIterator.return()).catch(() => undefined);
+          }
+          if (activeAbortController === attemptController) {
+            activeAbortController = undefined;
+          }
+
+          const backoffMs = 500 * 2 ** retryCount + Math.floor(Math.random() * 250);
+          retryCount += 1;
+          await Promise.race([
+            new Promise<void>((resolve) => setTimeout(resolve, backoffMs)),
+            timeoutPromise,
+            abortPromise,
+          ]);
+        } finally {
+          clearTimeout(attemptTimer);
+        }
+      }
+
+      let finishReason: string | undefined;
+      let usage: LlmTokenUsage | undefined;
+      let pendingResult = firstResult;
+
+      while (true) {
+        const next = pendingResult ?? await Promise.race([
+          iterator.next(),
+          timeoutPromise,
+          abortPromise,
+        ]);
+        pendingResult = undefined;
+
+        if (input.signal?.aborted) return;
+        if (next.done) {
+          completed = true;
+          break;
         }
 
+        const chunk = next.value;
         const candidate = chunk.candidates?.[0];
+        const chunkUsage = mapUsageMetadata(chunk.usageMetadata);
+        if (chunkUsage) usage = chunkUsage;
         if (candidate?.finishReason) {
           finishReason = candidate.finishReason;
         }
@@ -393,12 +623,21 @@ export class GeminiProvider implements LlmProvider {
         }
       }
 
-      yield { type: "done", finishReason };
+      yield { type: "done", finishReason, ...(usage ? { usage } : {}) };
     } catch (err) {
       if (input.signal?.aborted) return;
-      throw mapProviderError(err, this.name);
+      logProviderFailure(err, this.model);
+      throw overallTimedOut ? timeoutError : mapProviderError(err, this.name);
     } finally {
-      clearTimeout(timer);
+      clearTimeout(overallTimer);
+      input.signal?.removeEventListener("abort", onAbort);
+      if (!completed) {
+        activeAbortController?.abort();
+        if (iterator?.return) {
+          void Promise.resolve(iterator.return()).catch(() => undefined);
+        }
+      }
     }
   }
+
 }

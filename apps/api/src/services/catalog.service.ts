@@ -23,6 +23,10 @@ export interface SearchRestaurantsInput {
   maxSpiceLevel?: number;
   maxBudgetRupees?: number;
   maxEtaMinutes?: number;
+  minRating?: number;
+  /** Exact restaurant price band from the official dataset (1–3). */
+  priceBand?: number;
+  vegType?: DishVegType;
   userCoords?: { lat: number; lng: number };
 }
 
@@ -226,12 +230,17 @@ export class CatalogService {
     ) {
       throw new DomainError("VALIDATION_ERROR", "maxSpiceLevel must be between 0 and 5.", 400);
     }
+    if (input.priceBand !== undefined && (!Number.isInteger(input.priceBand) || input.priceBand < 1 || input.priceBand > 3)) {
+      throw new DomainError("VALIDATION_ERROR", "priceBand must be an integer between 1 and 3.", 400);
+    }
 
     const candidates = await this.db.restaurant.findMany({
       where: {
         city,
         ...(input.cuisine ? { cuisine: input.cuisine } : {}),
         ...(onlyOpen ? { isOpen: true } : {}),
+        ...(input.minRating !== undefined ? { rating: { gte: input.minRating } } : {}),
+        ...(input.priceBand !== undefined ? { priceBand: input.priceBand } : {}),
       },
       include: {
         dishes: true,
@@ -291,6 +300,9 @@ export class CatalogService {
         .filter((dto) => {
           if (!dto.safety.safe) return false;
           if (!dto.withinBudget) return false;
+          if (input.vegType !== undefined && dto.vegType !== input.vegType) {
+            return false;
+          }
           if (input.minSpiceLevel !== undefined && dto.spiceLevel < input.minSpiceLevel) {
             return false;
           }

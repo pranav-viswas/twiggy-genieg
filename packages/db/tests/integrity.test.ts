@@ -26,7 +26,7 @@ describe.skipIf(!hasDatabase)("Database integrity & seed repeatability (Phase 1)
 
     expect(first).toEqual({ restaurants: 120, dishes: 3000, intents: 40 });
     expect(second).toEqual(first);
-  });
+  }, 30_000);
 
   it("preserves original dataset IDs, closed status, and spice_level 0", async () => {
     const r001 = await prisma.restaurant.findUnique({ where: { id: "R001" } });

@@ -4,6 +4,7 @@ export interface AuthenticatedProfile {
   diet: UserDiet;
   allergens: string[];
   city: SupportedCity;
+  address: string | null;
   budgetPaise: number | null;
   lat: number | null;
   lng: number | null;

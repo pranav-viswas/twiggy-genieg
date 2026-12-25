@@ -1,0 +1,176 @@
+name: Twiggy Genie CI
+
+on:
+  push:
+    branches: [main, "agent/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_remote_smokes:
+        description: "Run optional live Vercel Preview/Production checks"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: twiggy-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: twiggy_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d twiggy_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/twiggy_ci?schema=public
+      APPROVAL_SECRET: ci-only-secret-at-least-32-bytes-long
+      NODE_ENV: test
+      DATASET_DIR: data/extracted/twiggy_genie_v1
+      API_PORT: 4000
+      API_HOST: 0.0.0.0
+      API_PUBLIC_URL: http://localhost:4000
+      CORS_ORIGIN: http://localhost:3000
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Verify toolchain
+        run: |
+          node --version
+          pnpm --version
+
+      - name: Install workspace
+        run: pnpm install --frozen-lockfile
+
+      - name: Download and verify official dataset
+        run: |
+          mkdir -p data/extracted
+          curl --fail --location --retry 3 \
+            https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip \
+            --output /tmp/twiggy_genie_v1.zip
+          echo "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f  /tmp/twiggy_genie_v1.zip" | sha256sum --check
+          unzip -q /tmp/twiggy_genie_v1.zip -d data/extracted
+          test -f data/extracted/twiggy_genie_v1/restaurants.json
+          test -f data/extracted/twiggy_genie_v1/dishes.json
+          test -f data/extracted/twiggy_genie_v1/intents.json
+
+      - name: Audit dataset
+        run: pnpm audit:dataset
+
+      - name: Test evaluator recommendation safety
+        run: pnpm eval:test
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Build shared package for DB scripts
+        run: pnpm --filter @twiggy/shared build
+
+      - name: Apply migrations and seed isolated CI database
+        run: |
+          pnpm db:migrate:deploy
+          pnpm db:seed
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit and integration tests
+        run: pnpm test
+
+      - name: Build all workspaces
+        run: pnpm build
+
+      - name: Install Playwright Chromium
+        run: npx --yes --package=playwright@1.66.1 playwright install --with-deps chromium
+
+      - name: Browser E2E against built web app and isolated PostgreSQL API
+        env:
+          NODE_ENV: production
+          API_PORT: 4000
+          API_HOST: 0.0.0.0
+          API_PUBLIC_URL: http://localhost:4000
+          CORS_ORIGIN: http://localhost:3000
+          NEXT_PUBLIC_API_URL: http://localhost:4000
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/twiggy_ci?schema=public
+          APPROVAL_SECRET: ci-only-secret-at-least-32-bytes-long
+          EVAL_TOKEN_TTL_HOURS: 24
+          ORDER_CONFIRMATION_TTL_MINUTES: 10
+          MCP_STATELESS: "false"
+        run: |
+          set -euo pipefail
+          pnpm --filter @twiggy/api start > /tmp/twiggy-api.log 2>&1 &
+          API_PID=$!
+          pnpm --filter @twiggy/web start > /tmp/twiggy-web.log 2>&1 &
+          WEB_PID=$!
+          cleanup() {
+            kill "$API_PID" "$WEB_PID" 2>/dev/null || true
+            wait "$API_PID" "$WEB_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://localhost:4000/health >/dev/null 2>&1 &&
+               curl --silent --fail http://localhost:3000 >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail http://localhost:4000/health
+          curl --fail http://localhost:3000 >/dev/null
+
+          npx --yes --package=playwright@1.66.1 -c 'export PLAYWRIGHT_PACKAGE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")"; node scripts/browser-e2e.mjs'
+
+      - name: Upload browser E2E failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twiggy-browser-e2e-failure
+          path: |
+            /tmp/twiggy-browser-e2e-failure.png
+            /tmp/twiggy-api.log
+            /tmp/twiggy-web.log
+          if-no-files-found: ignore
+
+      # The branch Preview alias is current; remote order lifecycle is a blocking gate.
+      - name: Smoke-test public API Preview and full stateless MCP order lifecycle
+        if: github.event_name == 'workflow_dispatch' && inputs.run_remote_smokes
+        env:
+          API_PUBLIC_URL: https://twiggy-genie-api-preview.vercel.app
+        run: pnpm --filter @twiggy/api remote:smoke
+
+      - name: Live browser-to-production Gemini SSE and CORS smoke
+        if: github.event_name == 'workflow_dispatch' && inputs.run_remote_smokes
+        env:
+          LIVE_WEB_URL: https://twiggy-genie-olive-omega.vercel.app
+          LIVE_API_URL: https://twiggy-genie-api-sigma.vercel.app
+        run: npx --yes --package=playwright@1.66.1 -c 'export PLAYWRIGHT_PACKAGE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")"; node scripts/live-web-chat-smoke.mjs'
+
+      - name: Lint
+        run: pnpm lint

@@ -13,7 +13,8 @@ export type DomainErrorCode =
   | "CONFIRMATION_EXPIRED"
   | "CONFIRMATION_CONSUMED"
   | "CONFIRMATION_MISMATCH"
-  | "ORDER_NOT_CANCELLABLE";
+  | "ORDER_NOT_CANCELLABLE"
+  | "USER_CONFIRMATION_REQUIRED";
 
 export class DomainError extends Error {
   public readonly code: DomainErrorCode;

@@ -23,16 +23,137 @@ const UNTRUSTED_DATA_SECURITY_NOTE =
 type ToolTextResult = {
   content: Array<{ type: "text"; text: string }>;
   isError?: boolean;
+  structuredContent?: Record<string, unknown>;
 };
 
+const dishSummaryOutputSchema = z.object({
+  id: z.string(),
+  restaurantId: z.string(),
+  name: z.string(),
+  vegType: z.enum(["veg", "egg", "nonveg"]),
+  isJainFriendly: z.boolean(),
+  spiceLevel: z.number(),
+  allergens: z.array(z.string()),
+  allergenInfoStatus: z.enum(["COMPLETE", "MISSING", "UNKNOWN"]),
+  pricePaise: z.number(),
+  priceRupees: z.number(),
+  deliveryFeePaise: z.number(),
+  totalWithDeliveryPaise: z.number(),
+  withinBudget: z.boolean(),
+  prepMinutes: z.number(),
+  etaMinutes: z.number(),
+  rating: z.number(),
+  isAvailable: z.boolean(),
+  safety: z.object({ safe: z.boolean(), reasons: z.array(z.string()) }),
+});
+
+const restaurantOutputSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  city: z.string(),
+  cuisine: z.string(),
+  description: z.string(),
+  descriptionIsUntrustedData: z.literal(true),
+  lat: z.number(),
+  lng: z.number(),
+  rating: z.number(),
+  openHours: z.string(),
+  isOpen: z.boolean(),
+  priceBand: z.number(),
+});
+
+const searchRestaurantsOutputSchema = z.object({
+  city: z.string(),
+  exactMatchRequested: z.boolean(),
+  exactMatchFound: z.boolean().nullable(),
+  requestedName: z.string().nullable(),
+  message: z.string().nullable(),
+  restaurants: z.array(restaurantOutputSchema.extend({
+    etaMinutes: z.number(),
+    matchingDishCount: z.number(),
+    sampleSafeDishes: z.array(dishSummaryOutputSchema),
+  })),
+  securityNote: z.string(),
+});
+
+const menuOutputSchema = z.object({
+  restaurant: restaurantOutputSchema,
+  dishes: z.array(dishSummaryOutputSchema),
+  safeDishCount: z.number(),
+  totalDishCount: z.number(),
+  securityNote: z.string(),
+});
+
+const cartOutputSchema = z.object({
+  cartId: z.string(),
+  userId: z.string(),
+  version: z.number(),
+  restaurant: z.unknown().nullable(),
+  items: z.array(z.unknown()),
+  pricing: z.record(z.string(), z.unknown()),
+  etaMinutes: z.number().nullable(),
+  withinBudget: z.boolean(),
+  warnings: z.array(z.string()),
+});
+
+const orderPreviewOutputSchema = z.object({
+  confirmationId: z.string(),
+  cartId: z.string(),
+  cartVersion: z.number(),
+  restaurant: z.object({ id: z.string(), name: z.string(), city: z.string() }),
+  items: z.array(z.object({
+    dishId: z.string(),
+    name: z.string(),
+    quantity: z.number(),
+    unitPricePaise: z.number(),
+    lineTotalPaise: z.number(),
+  })),
+  subtotalPaise: z.number(),
+  deliveryFeePaise: z.number(),
+  taxPaise: z.number(),
+  totalPaise: z.number(),
+  totalRupees: z.number(),
+  etaMinutes: z.number(),
+  withinBudget: z.boolean(),
+  requiresHighValueApproval: z.boolean(),
+  expiresAt: z.string(),
+});
+
+const orderOutputSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  restaurantId: z.string(),
+  confirmationId: z.string(),
+  idempotencyKey: z.string(),
+  status: z.enum(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED", "CONFIRMED"]),
+  subtotalPaise: z.number(),
+  deliveryFeePaise: z.number(),
+  taxPaise: z.number(),
+  totalPaise: z.number(),
+  totalRupees: z.number(),
+  etaMinutes: z.number(),
+  deliveryAddress: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  items: z.array(z.unknown()),
+  events: z.array(z.unknown()),
+});
+
+const placeOrderOutputSchema = z.object({
+  order: orderOutputSchema,
+  replayed: z.boolean(),
+});
+
 function okResult(data: unknown): ToolTextResult {
+  const structuredContent = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
   return {
     content: [
       {
         type: "text",
-        text: JSON.stringify(data),
+        text: JSON.stringify(structuredContent),
       },
     ],
+    structuredContent,
   };
 }
 
@@ -144,6 +265,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
         lat: z.number().finite().min(-90).max(90).optional().describe("Optional user latitude."),
         lng: z.number().finite().min(-180).max(180).optional().describe("Optional user longitude."),
       },
+      outputSchema: searchRestaurantsOutputSchema,
     },
     async (args) => {
       try {
@@ -204,6 +326,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
         lat: z.number().finite().min(-90).max(90).optional().describe("Optional user latitude."),
         lng: z.number().finite().min(-180).max(180).optional().describe("Optional user longitude."),
       },
+      outputSchema: menuOutputSchema,
     },
     async (args) => {
       try {
@@ -252,7 +375,10 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           .boolean()
           .optional()
           .describe("If true, clears items from a previous restaurant before adding."),
+        setQuantity: z.boolean().optional().describe("Set total line quantity exactly (e.g. 'make it two')."),
+        remove: z.boolean().optional().describe("Remove this dish from the cart."),
       },
+      outputSchema: cartOutputSchema,
     },
     async (args) => {
       try {
@@ -260,6 +386,8 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           dishId: args.dishId,
           quantity: args.quantity,
           replaceCart: args.replaceCart,
+          setQuantity: args.setQuantity,
+          remove: args.remove,
         });
         return okResult(result);
       } catch (err) {
@@ -275,6 +403,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
       description:
         "View the authenticated user's current cart with authoritative pricing (flat ₹30 delivery fee, 0 GST), ETA, budget compliance, version, and safety warnings.",
       inputSchema: {},
+      outputSchema: cartOutputSchema,
     },
     async () => {
       try {
@@ -293,6 +422,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
       description:
         "Revalidate the authenticated user's cart, compute authoritative pricing and ETA, invalidate older confirmations, and issue an expiring confirmationId bound to user, cart version, and total paise. Flags orders strictly above ₹2,000 as requiring explicit out-of-band user approval.",
       inputSchema: {},
+      outputSchema: orderPreviewOutputSchema,
     },
     async () => {
       try {
@@ -332,14 +462,8 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           .describe(
             "Server-issued HMAC approval token required for orders > ₹2,000. Obtained exclusively from explicit user approval.",
           ),
-        deliveryAddress: z
-          .string()
-          .trim()
-          .min(1)
-          .max(300)
-          .optional()
-          .describe("Optional delivery address."),
       },
+      outputSchema: placeOrderOutputSchema,
     },
     async (args) => {
       try {
@@ -347,7 +471,6 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           confirmationId: args.confirmationId,
           idempotencyKey: args.idempotencyKey,
           highValueApprovalToken: args.highValueApprovalToken,
-          deliveryAddress: args.deliveryAddress,
         });
         return okResult(result);
       } catch (err) {
@@ -365,6 +488,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
       inputSchema: {
         orderId: z.string().trim().min(1).max(128).describe("Order ID to track."),
       },
+      outputSchema: orderOutputSchema,
     },
     async (args) => {
       try {
@@ -381,7 +505,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
     "cancel_order",
     {
       description:
-        "Cancel an order owned by the authenticated user while it is still in a cancellable state (CONFIRMED or PREPARING).",
+        "Cancel an order owned by the authenticated user while it is still in a cancellable state (PLACED, ACCEPTED or PREPARING).",
       inputSchema: {
         orderId: z.string().trim().min(1).max(128).describe("Order ID to cancel."),
         reason: z
@@ -392,6 +516,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           .optional()
           .describe("Optional cancellation reason."),
       },
+      outputSchema: orderOutputSchema,
     },
     async (args) => {
       try {

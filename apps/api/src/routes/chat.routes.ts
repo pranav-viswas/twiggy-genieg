@@ -10,12 +10,15 @@ import {
 } from "../ai/index.js";
 import { requireAuth } from "../plugins/auth.js";
 import type { CartService, CatalogService, OrderService } from "../services/index.js";
+import { isAllowedBrowserOrigin } from "../utils/cors.js";
 
 const CHAT_BODY_LIMIT_BYTES = 262_144; // 256 KiB
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 30;
 const MAX_CHAT_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 4_000;
+const CHAT_REQUEST_TIMEOUT_MS = 180_000;
+const CHAT_FIRST_CHUNK_TIMEOUT_MS = 25_000;
 
 /**
  * Strict request schema for POST /api/chat.
@@ -51,6 +54,13 @@ export interface ChatRouteDependencies {
   llmProvider?: LlmProvider;
   maxIterations?: number;
   rateLimitMaxRequests?: number;
+  configuredCorsOrigin: string;
+}
+
+function isExplicitAffirmative(message: string): boolean {
+  return /^(?:yes|yes please|confirm|confirm order|place it|go ahead|proceed|do it|i confirm|please place(?: the order)?)\s*[.!]*$/i.test(
+    message.trim(),
+  );
 }
 
 function formatSseEvent(event: string, data: unknown): string {
@@ -98,7 +108,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
 
       let provider: LlmProvider;
       try {
-        provider = deps.llmProvider ?? new GeminiProvider();
+        provider = deps.llmProvider ?? new GeminiProvider({
+          defaultTimeoutMs: CHAT_REQUEST_TIMEOUT_MS,
+          firstChunkTimeoutMs: CHAT_FIRST_CHUNK_TIMEOUT_MS,
+        });
       } catch (err) {
         if (isLlmProviderError(err)) {
           reply.code(503).send({
@@ -118,10 +131,24 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         cartService: deps.cartService,
         orderService: deps.orderService,
         maxIterations: deps.maxIterations ?? 6,
+        requestTimeoutMs: CHAT_REQUEST_TIMEOUT_MS,
+        requireExplicitUserConfirmation: true,
       });
 
       const incoming = request.body.messages;
       const lastUserMessage = incoming[incoming.length - 1]!.content;
+      const confirmedOrderConfirmationId = isExplicitAffirmative(lastUserMessage)
+        ? await deps.orderService.getLatestPendingConfirmationId(auth)
+        : undefined;
+      // High-value approval is derived only from the server-side hash written by the
+      // explicit CartPanel approval action. A client/model token or boolean is never read.
+      const approvedHighValueToken = confirmedOrderConfirmationId
+        ? await deps.orderService.getApprovedHighValueToken(auth, confirmedOrderConfirmationId)
+        : null;
+      const approvedConfirmationTokens =
+        confirmedOrderConfirmationId && approvedHighValueToken
+          ? { [confirmedOrderConfirmationId]: approvedHighValueToken }
+          : undefined;
       const history: ConversationMessage[] = incoming.slice(0, -1).map((m) => ({
         role: m.role,
         text: m.content,
@@ -135,8 +162,13 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
         "X-Accel-Buffering": "no",
-        "Access-Control-Allow-Origin": request.headers.origin ?? "*",
-        "Access-Control-Allow-Credentials": "true",
+        ...(isAllowedBrowserOrigin(request.headers.origin, deps.configuredCorsOrigin)
+          ? {
+              "Access-Control-Allow-Origin": request.headers.origin!,
+              "Access-Control-Allow-Credentials": "true",
+              Vary: "Origin",
+            }
+          : {}),
       });
       if (typeof rawRes.flushHeaders === "function") {
         rawRes.flushHeaders();
@@ -152,7 +184,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         }
       };
 
-      request.raw.once("close", onClose);
+      request.raw.once("aborted", onClose);
       rawRes.once("close", onClose);
 
       const safeWrite = (eventType: string, payload: unknown): boolean => {
@@ -166,7 +198,12 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
       try {
         for await (const event of orchestrator.runTurnStream(
           auth,
-          { userMessage: lastUserMessage, history },
+          {
+            userMessage: lastUserMessage,
+            history,
+            confirmedOrderConfirmationId: confirmedOrderConfirmationId ?? undefined,
+            approvedConfirmationTokens,
+          },
           { signal: abortController.signal },
         )) {
           if (!safeWrite(event.type, event)) {
@@ -180,7 +217,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
           message: "An unexpected error occurred during streaming.",
         });
       } finally {
-        request.raw.off("close", onClose);
+        request.raw.off("aborted", onClose);
         rawRes.off("close", onClose);
         if (!rawRes.writableEnded && !rawRes.destroyed) {
           rawRes.end();

@@ -55,6 +55,7 @@ async function startTestMcpServer(): Promise<TestHarness> {
         lng: 77.5946,
         isOpen: true,
         rating: 4.7,
+        priceBand: 1,
       },
       {
         id: "R007",
@@ -192,6 +193,69 @@ function parseToolPayload<T>(result: Awaited<ReturnType<Client["callTool"]>>): T
 }
 
 describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
+
+  it("serves stateless Streamable HTTP requests for the Vercel MCP deployment", async () => {
+    const previous = process.env.MCP_STATELESS;
+    process.env.MCP_STATELESS = "true";
+    let h: TestHarness | undefined;
+    let client: Awaited<ReturnType<typeof connectMcpClient>> | undefined;
+    try {
+      h = await startTestMcpServer();
+      const token = await createEvalToken(h, {
+        diet: "veg",
+        allergens: ["peanut"],
+        city: "Bengaluru",
+        budget: 500,
+      });
+      client = await connectMcpClient(h.mcpUrl, token);
+
+      // The Vercel mode is intentionally sessionless: each POST gets a fresh
+      // transport/server instance, while ownership and cart state live in PostgreSQL.
+      expect(client.transport.sessionId ?? null).toBeNull();
+
+      const listed = await client.client.listTools();
+      expect(listed.tools.map((tool) => tool.name).sort()).toEqual([...MCP_TOOL_NAMES].sort());
+      const placeOrderTool = listed.tools.find((tool) => tool.name === "place_order");
+      const placeOrderInputSchema = placeOrderTool?.inputSchema as
+        | { properties?: Record<string, unknown> }
+        | undefined;
+      expect(placeOrderInputSchema?.properties).not.toHaveProperty("deliveryAddress");
+
+      const cart = parseToolPayload<{ items: unknown[]; userId: string }>(
+        await client.client.callTool({ name: "view_cart", arguments: {} }),
+      );
+      expect(cart.items).toHaveLength(0);
+      expect(cart.userId).toBeTruthy();
+
+      const menu = await client.client.callTool({
+        name: "get_menu",
+        arguments: { restaurantId: "R001" },
+      });
+      expect(menu.isError).toBeFalsy();
+      expect(parseToolPayload<{ restaurant: { id: string } }>(menu).restaurant.id).toBe("R001");
+
+      // The MCP search contract exposes and applies the official price-band filter.
+      const lowBandSearch = await client.client.callTool({
+        name: "search_restaurants",
+        arguments: { priceBand: 1 },
+      });
+      expect(lowBandSearch.isError).toBeFalsy();
+      const lowBandPayload = parseToolPayload<{ restaurants: Array<{ id: string; priceBand: number }> }>(lowBandSearch);
+      expect(lowBandPayload.restaurants.length).toBeGreaterThan(0);
+      expect(lowBandPayload.restaurants.every((restaurant) => restaurant.priceBand === 1)).toBe(true);
+
+      // GET and DELETE are intentionally unsupported for stateless Vercel transports.
+      const tokenHeader = { authorization: `Bearer ${token}` };
+      const get = await fetch(h.mcpUrl, { headers: tokenHeader });
+      expect(get.status).toBe(405);
+    } finally {
+      await client?.client.close().catch(() => undefined);
+      await h?.close();
+      if (previous === undefined) delete process.env.MCP_STATELESS;
+      else process.env.MCP_STATELESS = previous;
+    }
+  });
+
   it("rejects missing, invalid, expired, and revoked Bearer tokens on /mcp", async () => {
     const h = await startTestMcpServer();
     const initPayload = {
@@ -262,9 +326,36 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
       const names = list.tools.map((t) => t.name).sort();
       expect(names).toEqual([...MCP_TOOL_NAMES].sort());
       expect(list.tools).toHaveLength(8);
+      expect(list.tools.every((tool) => Boolean(tool.outputSchema))).toBe(true);
     } finally {
       await transport.terminateSession();
       await client.close();
+    }
+  });
+
+  it("supports stateless Streamable HTTP requests across independent serverless POSTs", async () => {
+    const previous = process.env.MCP_STATELESS;
+    process.env.MCP_STATELESS = "true";
+    try {
+      const h = await startTestMcpServer();
+      const token = await createEvalToken(h, { diet: "veg", allergens: [], city: "Bengaluru" });
+      const { client } = await connectMcpClient(h.mcpUrl, token);
+
+      const listed = await client.listTools();
+      expect(listed.tools).toHaveLength(8);
+      expect(listed.tools.every((tool) => Boolean(tool.outputSchema))).toBe(true);
+
+      const cartResult = await client.callTool({ name: "view_cart", arguments: {} });
+      expect(cartResult.isError).toBeFalsy();
+      expect(cartResult.structuredContent).toMatchObject({
+        cartId: expect.any(String),
+        userId: expect.any(String),
+      });
+
+      await client.close();
+    } finally {
+      if (previous === undefined) delete process.env.MCP_STATELESS;
+      else process.env.MCP_STATELESS = previous;
     }
   });
 
@@ -330,9 +421,24 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
       });
       expect(addRes.isError).toBeFalsy();
 
+      const setQuantityRes = await client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: "D0001", quantity: 2, setQuantity: true },
+      });
+      expect(setQuantityRes.isError).toBeFalsy();
+
       const viewRes = await client.callTool({ name: "view_cart", arguments: {} });
-      const cart = parseToolPayload<{ pricing: { totalPaise: number } }>(viewRes);
-      expect(cart.pricing.totalPaise).toBe(23_000);
+      const cart = parseToolPayload<{
+        items: Array<{ dishId: string; quantity: number }>;
+        pricing: { totalPaise: number };
+      }>(viewRes);
+      expect(cart.items.find((item) => item.dishId === "D0001")?.quantity).toBe(2);
+      expect(cart.pricing.totalPaise).toBe(43_000);
+      expect(viewRes.structuredContent).toMatchObject({
+        cartId: expect.any(String),
+        userId: expect.any(String),
+        version: expect.any(Number),
+      });
 
       const previewRes = await client.callTool({ name: "preview_order", arguments: {} });
       const preview = parseToolPayload<{ confirmationId: string }>(previewRes);
@@ -346,13 +452,13 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
       });
       expect(placeRes.isError).toBeFalsy();
       const placed = parseToolPayload<{ order: { id: string; status: string } }>(placeRes);
-      expect(placed.order.status).toBe("CONFIRMED");
+      expect(placed.order.status).toBe("PLACED");
 
       const trackRes = await client.callTool({
         name: "track_order",
         arguments: { orderId: placed.order.id },
       });
-      expect(parseToolPayload<{ status: string }>(trackRes).status).toBe("CONFIRMED");
+      expect(parseToolPayload<{ status: string }>(trackRes).status).toBe("PLACED");
 
       const cancelRes = await client.callTool({
         name: "cancel_order",

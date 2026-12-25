@@ -47,7 +47,7 @@ Every event is emitted as `event: <type>\ndata: <json>\n\n`:
 | `tool_start` | `{ "type": "tool_start", "toolCallId": "...", "toolName": "search_restaurants", "args": { ... } }` |
 | `tool_result` | `{ "type": "tool_result", "toolCallId": "...", "toolName": "search_restaurants", "summary": { ... }, "durationMs": 12 }` |
 | `tool_error` | `{ "type": "tool_error", "toolCallId": "...", "toolName": "place_order", "errorCode": "HIGH_VALUE_APPROVAL_REQUIRED", "message": "...", "durationMs": 4 }` |
-| `message_complete` | `{ "type": "message_complete", "reply": "...", "iterations": 2, "iterationsExhausted": false }` |
+| `message_complete` | `{ "type": "message_complete", "reply": "...", "iterations": 2, "iterationsExhausted": false, "usage": { "inputTokens": 1200, "outputTokens": 180, "thoughtTokens": 40, "cachedInputTokens": 0 } }` |
 | `error` | `{ "type": "error", "code": "RATE_LIMITED", "message": "..." }` |
 
 No event IDs are emitted because the endpoint does not offer server-side replay/resumption. Raw Bearer tokens, HMAC approval tokens, API keys, stack traces, and internal DB errors are never emitted.
@@ -95,3 +95,8 @@ pnpm typecheck
 pnpm --filter @twiggy/api test
 pnpm build
 ```
+
+
+## Token Usage and Cost Measurement
+
+For Gemini responses, the API preserves the provider `usageMetadata` totals across all model/tool iterations in the turn and returns them on `message_complete.usage`. These are actual reported token counts, not character-based estimates. `thoughtTokens` are reported separately because Gemini bills them at output rates; `cachedInputTokens` are a subset of `inputTokens`.

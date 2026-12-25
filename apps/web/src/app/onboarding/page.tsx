@@ -39,16 +39,13 @@ export default function OnboardingPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    console.log('HANDLER START');
     setError(null);
 
     const parsedBudget = budget.trim() ? Number(budget.trim()) : undefined;
     if (parsedBudget !== undefined && (!Number.isFinite(parsedBudget) || parsedBudget <= 0)) {
-      console.log('VALIDATION FAILED');
       setError("Budget must be a positive number in rupees, or leave it blank.");
       return;
     }
-    console.log('VALIDATION OK');
 
     setSubmitting(true);
     try {
@@ -58,19 +55,14 @@ export default function OnboardingPage() {
         city,
         ...(parsedBudget !== undefined ? { budget: parsedBudget } : {}),
       };
-      console.log('API REQUEST', profile);
       const token = await createEvalToken(profile);
-      console.log('API RESPONSE', !!token);
       saveSession({
         token,
         profile,
         createdAt: new Date().toISOString(),
       });
-      console.log('SESSION SAVED');
       router.push("/chat");
-      console.log('ROUTER PUSH CALLED');
     } catch (err) {
-      console.log('CAUGHT ERROR', err);
       setError(
         err instanceof Error
           ? err.message

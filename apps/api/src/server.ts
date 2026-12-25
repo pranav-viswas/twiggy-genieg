@@ -1,4 +1,5 @@
-import Fastify from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import cors from "@fastify/cors";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import { apiEnvSchema, type ApiEnv } from "@twiggy/shared";
@@ -7,11 +8,13 @@ import type { LlmProvider } from "./ai/index.js";
 import { registerMcpRoutes } from "./mcp/index.js";
 import { createBearerAuthHook } from "./plugins/auth.js";
 import { registerErrorHandler } from "./plugins/error-handler.js";
+import { registerAuthRoutes } from "./routes/auth.routes.js";
 import { registerCartRoutes } from "./routes/cart.routes.js";
 import { registerCatalogRoutes } from "./routes/catalog.routes.js";
 import { registerChatRoutes } from "./routes/chat.routes.js";
 import { registerEvalRoutes } from "./routes/eval.routes.js";
 import { registerOrderRoutes } from "./routes/order.routes.js";
+import { isAllowedBrowserOrigin } from "./utils/cors.js";
 import {
   AuthService,
   CartService,
@@ -45,18 +48,18 @@ export function buildServer(options: BuildServerOptions) {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
-  const isLocalHostOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
-  const allowedOrigins = new Set([env.CORS_ORIGIN]);
-
   app.register(cors, {
     origin: (origin, callback) => {
-      if (!origin || isLocalHostOrigin.test(origin) || allowedOrigins.has(origin)) {
+      if (isAllowedBrowserOrigin(origin, env.CORS_ORIGIN)) {
         callback(null, true);
         return;
       }
       callback(null, false);
     },
+    methods: ["GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Authorization", "Content-Type", "Accept"],
     credentials: true,
+    maxAge: 600,
   });
 
   registerErrorHandler(app);
@@ -79,19 +82,21 @@ export function buildServer(options: BuildServerOptions) {
   app.get("/health", async () => ({
     status: "ok",
     service: "twiggy-api",
-    phase: "4B",
+    phase: "5A",
     timestamp: new Date().toISOString(),
   }));
 
+  registerAuthRoutes(app, authService, bearerAuth);
   registerEvalRoutes(app, authService);
   registerCatalogRoutes(app, catalogService, bearerAuth);
   registerCartRoutes(app, cartService, bearerAuth);
-  registerOrderRoutes(app, orderService, bearerAuth);
+  registerOrderRoutes(app, orderService, bearerAuth, env.CORS_ORIGIN);
   registerChatRoutes(app, {
     catalogService,
     cartService,
     orderService,
     bearerAuth,
+    configuredCorsOrigin: env.CORS_ORIGIN,
     llmProvider: options.llmProvider,
     maxIterations: options.chatMaxIterations,
   });
@@ -109,12 +114,68 @@ export function buildServer(options: BuildServerOptions) {
   };
 }
 
-const isMain = process.argv[1]?.endsWith("server.js") || process.argv[1]?.endsWith("server.ts");
+/**
+ * Vercel Node.js serverless entry point.
+ *
+ * Vercel invokes the default export with Node's IncomingMessage/ServerResponse.
+ * Keep one Fastify instance per warm function instance so its routes, hooks and
+ * MCP stateless transport can serve multiple requests without calling listen().
+ */
+let vercelAppPromise: Promise<FastifyInstance> | undefined;
+
+async function getVercelApp(): Promise<FastifyInstance> {
+  if (!vercelAppPromise) {
+    vercelAppPromise = (async () => {
+      const { prisma } = await import("@twiggy/db");
+      const { app } = buildServer({ db: prisma });
+      await app.ready();
+      return app;
+    })().catch((error) => {
+      // Allow a later invocation to retry initialization after a transient failure.
+      vercelAppPromise = undefined;
+      throw error;
+    });
+  }
+  return vercelAppPromise;
+}
+
+export default async function handler(
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  try {
+    const app = await getVercelApp();
+    app.server.emit("request", request, response);
+  } catch {
+    if (!response.headersSent) {
+      response.statusCode = 500;
+      response.setHeader("content-type", "application/json; charset=utf-8");
+      response.end(JSON.stringify({
+        error: {
+          code: "API_STARTUP_FAILED",
+          message: "The API could not initialize. Please retry shortly.",
+        },
+      }));
+    } else {
+      response.destroy();
+    }
+  }
+}
+
+// Vercel owns the HTTP listener; never call listen() inside its function runtime.
+const isVercelRuntime = process.env.VERCEL === "1";
+const isMain =
+  !isVercelRuntime &&
+  (process.argv[1]?.endsWith("server.js") || process.argv[1]?.endsWith("server.ts"));
 if (isMain) {
   import("@twiggy/db")
     .then(({ prisma }) => {
       const { app, env } = buildServer({ db: prisma });
-      return app.listen({ port: env.API_PORT, host: env.API_HOST }).then((address) => {
+      const port = Number.parseInt(process.env.PORT ?? String(env.API_PORT), 10);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error("Invalid PORT provided by the hosting runtime.");
+      }
+      return app.listen({ port, host: env.API_HOST }).then((address) => {
         app.log.info(`Twiggy API listening at ${address}`);
       });
     })

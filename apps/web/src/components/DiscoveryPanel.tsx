@@ -26,7 +26,7 @@ interface DiscoveryPanelProps {
   selectedMenu: RestaurantMenuResponse | null;
   loadingMenu: boolean;
   menuError: string | null;
-  onSearch: (query: string) => void;
+  onSearch: (query: string, priceBand?: 1 | 2 | 3) => void;
   onSelectRestaurant: (restaurantId: string) => void;
   onCloseMenu: () => void;
 }
@@ -58,10 +58,15 @@ export function DiscoveryPanel({
   onCloseMenu,
 }: DiscoveryPanelProps) {
   const [searchText, setSearchText] = useState("");
+  const [selectedPriceBand, setSelectedPriceBand] = useState<"all" | "1" | "2" | "3">("all");
+
+  const applySearch = (query: string) => {
+    onSearch(query, selectedPriceBand === "all" ? undefined : Number(selectedPriceBand) as 1 | 2 | 3);
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    onSearch(searchText.trim());
+    applySearch(searchText.trim());
   };
 
   if (selectedMenu || loadingMenu || menuError) {
@@ -183,24 +188,44 @@ export function DiscoveryPanel({
         <button
           type="button"
           className="btn btn-ghost btn-sm"
-          onClick={() => onSearch(searchText.trim())}
+          onClick={() => applySearch(searchText.trim())}
           title="Refresh restaurants"
         >
           <RefreshCw size={14} className={loadingList ? "spin" : undefined} />
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} style={{ display: "flex", gap: "0.45rem" }}>
-        <input
-          className="input"
-          type="text"
-          placeholder="Search name, cuisine, or dish…"
-          value={searchText}
-          onChange={(e) => setSearchText(e.target.value)}
-        />
-        <button type="submit" className="btn btn-secondary btn-sm" aria-label="Search">
-          <Search size={15} />
-        </button>
+      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+        <div style={{ display: "flex", gap: "0.45rem" }}>
+          <input
+            className="input"
+            type="text"
+            placeholder="Search name, cuisine, or dish…"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+          />
+          <button type="submit" className="btn btn-secondary btn-sm" aria-label="Search">
+            <Search size={15} />
+          </button>
+        </div>
+        <label className="field" style={{ gap: "0.25rem" }}>
+          <span className="field-label">Restaurant price band</span>
+          <select
+            className="select"
+            aria-label="Restaurant price band"
+            value={selectedPriceBand}
+            onChange={(e) => {
+              const value = e.target.value as "all" | "1" | "2" | "3";
+              setSelectedPriceBand(value);
+              onSearch(searchText.trim(), value === "all" ? undefined : Number(value) as 1 | 2 | 3);
+            }}
+          >
+            <option value="all">All price bands</option>
+            <option value="1">1 · Budget</option>
+            <option value="2">2 · Mid-range</option>
+            <option value="3">3 · Premium</option>
+          </select>
+        </label>
       </form>
 
       {listError ? (
@@ -244,7 +269,7 @@ export function DiscoveryPanel({
               </div>
 
               <div style={{ fontSize: "0.82rem", color: "var(--charcoal-500)" }}>
-                {r.cuisine} · <Clock size={12} style={{ verticalAlign: "-2px" }} /> {r.etaMinutes}{" "}
+                {r.cuisine} · Price band {r.priceBand} · <Clock size={12} style={{ verticalAlign: "-2px" }} /> {r.etaMinutes}{" "}
                 min · {r.matchingDishCount} safe dishes
               </div>
 
