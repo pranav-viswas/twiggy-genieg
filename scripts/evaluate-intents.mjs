@@ -395,7 +395,7 @@ function markdownReport(report) {
     "## Per-intent results",
     "",
     "| Intent | Task | Tool calls | Tool errors | Latency (ms) | Cost (USD) | Safety violations |",
-    "|---:|:---:|---:|---:|---:|---:|---:|
+    "|---:|:---:|---:|---:|---:|---:|---:|",
     ...rows,
     "",
     "## Failures and notes",
