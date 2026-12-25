@@ -36,7 +36,10 @@ export function isAllowedBrowserOrigin(
 
     if (parsed.protocol !== "https:") return false;
 
-    if (parsed.hostname === "twiggy-genie-olive-omega.vercel.app") return true;
+    if (
+      parsed.hostname === "twiggy-genie-olive-omega.vercel.app" ||
+      parsed.hostname === "twiggy-genie-pranav-viswas-projects.vercel.app"
+    ) return true;
 
     // Vercel preview URLs in this team follow:
     // twiggy-genie-<9-char-deployment-hash>-pranav-viswas-projects.vercel.app

@@ -170,10 +170,11 @@ function mapUsageMetadata(usage?: {
 function mapProviderError(err: unknown, providerName: string): LlmProviderError {
   if (err instanceof LlmProviderError) return err;
 
-  const status =
-    typeof err === "object" && err !== null && "status" in err
-      ? (err as { status?: unknown }).status
-      : undefined;
+  const errorObject = typeof err === "object" && err !== null
+    ? (err as { status?: unknown; statusCode?: unknown; code?: unknown })
+    : undefined;
+  const statusValue = errorObject?.status ?? errorObject?.statusCode;
+  const status = typeof statusValue === "number" ? statusValue : Number(statusValue);
   const rawMessage = err instanceof Error ? err.message : String(err);
   const lower = rawMessage.toLowerCase();
 
@@ -185,7 +186,7 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
       true,
     );
   }
-  if (status === 404 || lower.includes("model not found") || lower.includes("not supported")) {
+  if (status === 404 || lower.includes("model not found") || lower.includes("not supported") || lower.includes("not found")) {
     return new LlmProviderError(
       "MODEL_UNAVAILABLE",
       "Configured Gemini model is unavailable.",
@@ -209,6 +210,36 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
     providerName,
     false,
   );
+}
+
+/** Logs only sanitized provider diagnostics; prompts, request bodies and credentials are never logged. */
+function logProviderFailure(err: unknown, model: string): void {
+  if (process.env.NODE_ENV === "test") return;
+
+  const errorObject = typeof err === "object" && err !== null
+    ? (err as { name?: unknown; status?: unknown; statusCode?: unknown; code?: unknown })
+    : undefined;
+  const statusValue = errorObject?.status ?? errorObject?.statusCode;
+  const status = typeof statusValue === "number" ? statusValue : Number(statusValue);
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  const safeMessage = rawMessage
+    .replace(/\\bAIza[A-Za-z0-9_-]{20,}\\b/g, "[redacted-api-key]")
+    .replace(/\\bBearer\\s+[^\\s,;]+/gi, "Bearer [redacted]")
+    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\\s]+/gi, "$1[redacted]")
+    .replace(/(api[_-]?key|authorization|access[_-]?token)(\\s*[:=]\\s*)[^\\s,;]+/gi, "$1$2[redacted]")
+    .replace(/https?:\\/\\/[^\\s]+/gi, "[redacted-url]")
+    .replace(/\\s+/g, " ")
+    .slice(0, 240);
+
+  console.error("[twiggy:gemini] provider_request_failed", {
+    model,
+    name: typeof errorObject?.name === "string" ? errorObject.name : (err instanceof Error ? err.name : "UnknownError"),
+    status: Number.isFinite(status) ? status : null,
+    code: typeof errorObject?.code === "string" || typeof errorObject?.code === "number"
+      ? errorObject.code
+      : null,
+    message: safeMessage,
+  });
 }
 
 /**
@@ -301,6 +332,7 @@ export class GeminiProvider implements LlmProvider {
         usage: mapUsageMetadata(response.usageMetadata),
       };
     } catch (err) {
+      logProviderFailure(err, this.model);
       throw mapProviderError(err, this.name);
     } finally {
       if (timer) clearTimeout(timer);
@@ -428,6 +460,7 @@ export class GeminiProvider implements LlmProvider {
       yield { type: "done", finishReason, ...(usage ? { usage } : {}) };
     } catch (err) {
       if (input.signal?.aborted) return;
+      logProviderFailure(err, this.model);
       throw mapProviderError(err, this.name);
     } finally {
       clearTimeout(timer);

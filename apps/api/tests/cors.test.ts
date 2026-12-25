@@ -13,6 +13,15 @@ describe("Twiggy browser CORS allowlist", () => {
     expect(isAllowedBrowserOrigin("http://127.0.0.1:3002", productionOrigin)).toBe(true);
   });
 
+  it("allows the stable production project alias when the saved origin was stale", () => {
+    expect(
+      isAllowedBrowserOrigin(
+        "https://twiggy-genie-pranav-viswas-projects.vercel.app",
+        productionOrigin,
+      ),
+    ).toBe(true);
+  });
+
   it("allows only this team's generated Twiggy preview deployment hostnames", () => {
     expect(
       isAllowedBrowserOrigin(
