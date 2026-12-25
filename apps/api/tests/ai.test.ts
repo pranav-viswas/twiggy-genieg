@@ -360,6 +360,70 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     ]);
   }, 20_000);
 
+  it("never retries after a tool call has been emitted", async () => {
+    let calls = 0;
+    const client: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async () => {
+          calls += 1;
+          let emitted = false;
+          return {
+            [Symbol.asyncIterator]() {
+              return {
+                next: async () => {
+                  if (!emitted) {
+                    emitted = true;
+                    return {
+                      done: false as const,
+                      value: {
+                        functionCalls: [{
+                          id: "place-order-once",
+                          name: "place_order",
+                          args: {
+                            confirmationId: "confirmation-1",
+                            idempotencyKey: "order-once",
+                          },
+                        }],
+                      },
+                    };
+                  }
+                  throw Object.assign(
+                    new Error("503 UNAVAILABLE after a tool call was emitted"),
+                    { status: 503 },
+                  );
+                },
+                return: async () => ({ done: true as const, value: undefined }),
+              };
+            },
+          };
+        }),
+      },
+    };
+    const provider = new GeminiProvider({
+      client,
+      defaultTimeoutMs: 5_000,
+      firstChunkTimeoutMs: 20,
+    });
+    const chunks = [];
+    const consume = async () => {
+      for await (const chunk of provider.generateStream({
+        systemInstruction: "sys",
+        messages: [{ role: "user", text: "place the order" }],
+        tools: [],
+      })) {
+        chunks.push(chunk);
+      }
+    };
+
+    await expect(consume()).rejects.toMatchObject({
+      code: "PROVIDER_UNAVAILABLE",
+      retryable: true,
+    });
+    expect(calls).toBe(1);
+    expect(chunks.filter((chunk) => chunk.type === "tool_call")).toHaveLength(1);
+  });
+
   it("does not classify a non-transient provider error as retryable", async () => {
     const client: GeminiClientLike = {
       models: {
