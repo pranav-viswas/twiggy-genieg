@@ -47,7 +47,7 @@ The REST API, MCP tools and Genie agent share the same catalogue, cart and order
 - Fastify 5
 - PostgreSQL, Prisma 7, Neon
 - Official Model Context Protocol TypeScript SDK (Streamable HTTP)
-- Google GenAI SDK with Gemini 3.8 Flash tool calling and real streaming
+- Google GenAI SDK with Gemini Helium function calling and real streaming
 
 ## Local development
 
@@ -81,7 +81,7 @@ Required runtime settings include:
 - `DATABASE_URL` — PostgreSQL connection string.
 - `APPROVAL_SECRET` — cryptographically random secret of at least 32 bytes.
 - `GEMINI_API_KEY` — Google AI Studio API key.
-- `GEMINI_MODEL=gemini-3.8-flash`.
+- `GEMINI_MODEL=gemini-helium`.
 - `NEXT_PUBLIC_API_URL` — browser-reachable API origin.
 - `CORS_ORIGIN` — exact browser origin.
 

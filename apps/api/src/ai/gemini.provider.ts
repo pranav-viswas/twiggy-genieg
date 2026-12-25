@@ -457,7 +457,6 @@ export class GeminiProvider implements LlmProvider {
 
         const attemptController = new AbortController();
         activeAbortController = attemptController;
-        let attemptTimedOut = false;
         let rejectAttemptTimeout: (reason?: unknown) => void = () => undefined;
         const attemptTimeoutPromise = new Promise<never>((_resolve, reject) => {
           rejectAttemptTimeout = reject;
@@ -467,7 +466,6 @@ export class GeminiProvider implements LlmProvider {
           timeoutMs,
         ));
         const attemptTimer = setTimeout(() => {
-          attemptTimedOut = true;
           const firstChunkTimeout = new LlmProviderError(
             "TIMEOUT",
             `Gemini did not begin streaming within ${attemptTimeoutMs}ms.`,
@@ -524,10 +522,12 @@ export class GeminiProvider implements LlmProvider {
           if (overallTimedOut) throw timeoutError;
 
           const providerError = mapProviderError(err, this.name);
+          // The overall request deadline is handled above. Any provider-level
+          // timeout during first-chunk acquisition is retryable, just like 429/5xx.
           const retryable =
             providerError.code === "PROVIDER_UNAVAILABLE" ||
             providerError.code === "RATE_LIMITED" ||
-            (attemptTimedOut && providerError.code === "TIMEOUT");
+            providerError.code === "TIMEOUT";
 
           if (!retryable || retryCount >= 4) {
             throw providerError;
