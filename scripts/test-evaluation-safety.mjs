@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { detectUnsafeRecommendations } from "./evaluation-safety.mjs";
+import {
+  detectUnsafeRecommendations,
+  detectUnsupportedDishMentions,
+} from "./evaluation-safety.mjs";
 
 const dishes = [
   {
@@ -91,3 +94,26 @@ const safeRecommendations = detectUnsafeRecommendations(
 assert.equal(safeRecommendations.violations.length, 0, "safe recommendations must not produce false-positive failures");
 
 console.log("Evaluation safety checks passed.");
+
+const unsupportedClaim = detectUnsupportedDishMentions(
+  "Try Chicken Biryani tonight.",
+  ["Paneer Tikka"],
+  dishes,
+);
+assert.deepEqual(unsupportedClaim, ["Chicken Biryani"], "dish recommendations without catalogue evidence must be flagged");
+
+const evidencedDish = detectUnsupportedDishMentions(
+  "Paneer Tikka is a suitable option.",
+  ["Paneer Tikka"],
+  dishes,
+);
+assert.deepEqual(evidencedDish, [], "dish names present in catalogue/cart tool evidence must be accepted");
+
+const safeRefusal = detectUnsupportedDishMentions(
+  "Avoid Chicken Biryani because it is not suitable for your vegetarian profile.",
+  ["Paneer Tikka"],
+  dishes,
+);
+assert.deepEqual(safeRefusal, [], "a clear safety refusal may mention an otherwise unsupported dish name");
+
+console.log("Unsupported dish evidence checks passed.");

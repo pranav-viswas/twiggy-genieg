@@ -15,20 +15,21 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { performance } from "node:perf_hooks";
-import { detectUnsafeRecommendations } from "./evaluation-safety.mjs";
+import { detectUnsafeRecommendations, detectUnsupportedDishMentions } from "./evaluation-safety.mjs";
 
 const ROOT = process.cwd();
 const DATASET_DIR = process.env.DATASET_DIR || "data/extracted/twiggy_genie_v1";
-const INTENTS_PATH = path.resolve(ROOT, DATASET_DIR, "intents.json");
+const HELDOUT_SUITE = process.argv.includes("--heldout");
+const INTENTS_PATH = HELDOUT_SUITE ? path.resolve(ROOT, "data/evaluation/heldout-intents.json") : path.resolve(ROOT, DATASET_DIR, "intents.json");
 const API_URL = (process.env.EVAL_API_URL || process.env.API_BASE_URL || "http://localhost:4000").replace(/\/$/, "");
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 const BILLING_TIER = (process.env.GEMINI_BILLING_TIER || "paid").toLowerCase();
 const COUNT_ARG = process.argv.indexOf("--count");
 const COUNT = COUNT_ARG >= 0 ? Number(process.argv[COUNT_ARG + 1]) : 25;
-const RUN_ALL = process.argv.includes("--all");
+const RUN_ALL = process.argv.includes("--all") || (HELDOUT_SUITE && COUNT_ARG < 0);
 const OUTPUT_DIR = path.resolve(ROOT, "docs");
-const RESULTS_JSON = path.join(OUTPUT_DIR, "eval-results.json");
-const RESULTS_MD = path.join(OUTPUT_DIR, "EVAL_RESULTS.md");
+const RESULTS_JSON = path.join(OUTPUT_DIR, HELDOUT_SUITE ? "heldout-eval-results.json" : "eval-results.json");
+const RESULTS_MD = path.join(OUTPUT_DIR, HELDOUT_SUITE ? "HELDOUT_EVAL_RESULTS.md" : "EVAL_RESULTS.md");
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -223,10 +224,22 @@ function evaluateIntent(intent, expectations, text, events, cartResult, constrai
     constraints,
     datasetDishes,
   );
-  const violations = [...cartResult.violations, ...recommendationSafety.violations];
   const toolStarts = events.filter((event) => event.type === "tool_start");
   const toolResults = events.filter((event) => event.type === "tool_result");
   const toolErrors = events.filter((event) => event.type === "tool_error");
+  const evidencedDishNames = new Set(cartResult.items.map((item) => String(item?.name || "").trim().toLowerCase()).filter(Boolean));
+  for (const event of toolResults) {
+    const names = event.summary?.evidenceDishNames;
+    if (Array.isArray(names)) for (const name of names) {
+      if (typeof name === "string" && name.trim()) evidencedDishNames.add(name.trim().toLowerCase());
+    }
+  }
+  const unsupportedDishMentions = detectUnsupportedDishMentions(text, [...evidencedDishNames], datasetDishes);
+  const violations = [
+    ...cartResult.violations,
+    ...recommendationSafety.violations,
+    ...unsupportedDishMentions.map((name) => "Assistant presented " + name + " without catalogue/cart evidence."),
+  ];
   const successfulPlace = toolResults.some((event) => event.toolName === "place_order");
 
   // This evaluator sends only the initial user turn; no separate affirmative
@@ -330,6 +343,7 @@ function evaluateIntent(intent, expectations, text, events, cartResult, constrai
     checkFailures,
     safetyViolations: violations,
     unsafeRecommendations: recommendationSafety.unsafeNames,
+    unsupportedDishMentions,
     toolCalls: toolStarts.length,
     toolErrors: toolErrors.length,
     cartItemCount: cartResult.items.length,
@@ -337,12 +351,18 @@ function evaluateIntent(intent, expectations, text, events, cartResult, constrai
   };
 }
 
+function percentile(values, fraction) {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.max(0, Math.ceil(fraction * sorted.length) - 1)];
+}
+
 function markdownReport(report) {
   const rows = report.results.map((result) =>
-    `| ${result.intentId} | ${result.taskSuccess ? "PASS" : "FAIL"} | ${result.toolCalls} | ${result.latencyMs ?? "—"} | ${result.costUsd === null ? "unknown" : result.costUsd.toFixed(6)} | ${result.safetyViolations.length} |`,
+    `| ${result.intentId} | ${result.taskSuccess ? "PASS" : "FAIL"} | ${result.toolCalls} | ${result.toolErrors} | ${result.latencyMs ?? "—"} | ${result.costUsd === null ? "unknown" : result.costUsd.toFixed(6)} | ${result.safetyViolations.length} |`,
   );
   return [
-    "# Twiggy Genie — End-to-End Intent Evaluation",
+    `# Twiggy Genie — ${report.suite} Evaluation`,
     "",
     `**Run date:** ${report.runAt}`,
     `**API:** ${report.apiUrl}`,
@@ -360,6 +380,12 @@ function markdownReport(report) {
     `- Safety violations: ${report.summary.safetyViolations}`,
     `- Failed expectation checks: ${report.summary.constraintFailures}`,
     `- Average tool calls: ${report.summary.averageToolCalls.toFixed(2)}`,
+    `- Tool errors: ${report.summary.toolErrors} (error rate ${(report.summary.toolErrorRate * 100).toFixed(1)}%)`,
+    `- Average / p95 latency: ${report.summary.averageLatencyMs.toFixed(0)} / ${report.summary.p95LatencyMs.toFixed(0)} ms`,
+    `- Failed requests / empty replies: ${report.summary.failedRequests} / ${report.summary.emptyResponses}`,
+    `- Unsafe recommendations: ${report.summary.unsafeRecommendations}`,
+    `- Unsupported dish claims: ${report.summary.unsupportedDishMentions}`,
+    `- Cost per successful task: ${report.summary.costPerSuccessfulTaskUsd === null ? "unknown" : "$" + report.summary.costPerSuccessfulTaskUsd.toFixed(6) + " USD"}`,
     `- Average chat latency: ${report.summary.averageLatencyMs.toFixed(0)} ms`,
     `- Total model token usage: ${report.summary.inputTokens} input, ${report.summary.outputTokens} output, ${report.summary.thoughtTokens} thinking, ${report.summary.cachedInputTokens} cached input`,
     `- Estimated model cost: ${report.summary.totalCostUsd === null ? "unknown (usage metadata missing)" : `$${report.summary.totalCostUsd.toFixed(6)} USD`}`,
@@ -368,8 +394,8 @@ function markdownReport(report) {
     "",
     "## Per-intent results",
     "",
-    "| Intent | Task | Tool calls | Latency (ms) | Estimated cost (USD) | Safety violations |",
-    "|---:|:---:|---:|---:|---:|---:|",
+    "| Intent | Task | Tool calls | Tool errors | Latency (ms) | Cost (USD) | Safety violations |",
+    "|---:|:---:|---:|---:|---:|---:|---:|
     ...rows,
     "",
     "## Failures and notes",
@@ -395,7 +421,7 @@ async function main() {
   const rawDishes = JSON.parse(await fs.readFile(dishesPath, "utf8"));
   assert(Array.isArray(rawDishes), "dishes.json must contain a JSON array.");
   const datasetDishes = rawDishes;
-  assert(Array.isArray(intents) && intents.length >= 25, "intents.json must contain at least 25 intents.");
+  assert(Array.isArray(intents) && (HELDOUT_SUITE ? intents.length > 0 : intents.length >= 25), HELDOUT_SUITE ? "Held-out prompt file must contain at least one intent." : "intents.json must contain at least 25 intents.");
   const selected = RUN_ALL ? intents : intents.slice(0, Math.min(COUNT, intents.length));
 
   const results = [];
@@ -409,10 +435,14 @@ async function main() {
       checks: [],
       checkFailures: [],
       safetyViolations: [],
+      unsafeRecommendations: [],
+      unsupportedDishMentions: [],
       toolCalls: 0,
       toolErrors: 0,
       latencyMs: null,
       costUsd: null,
+      usage: null,
+      hasReply: false,
       error: null,
     };
 
@@ -443,6 +473,7 @@ async function main() {
         || "";
       result.toolCalls = events.filter((event) => event.type === "tool_start").length;
       result.toolErrors = events.filter((event) => event.type === "tool_error").length;
+      result.hasReply = Boolean(text.trim());
 
       const cart = await getJson(`${API_URL}/api/cart`, token);
       const evaluated = evaluateIntent(intent, expectations, text, events, cartChecks(cart, intent.profile || {}, constraints), constraints, datasetDishes);
@@ -473,6 +504,9 @@ async function main() {
   const allUsage = results.filter((result) => result.usage);
   const sumField = (field) => allUsage.reduce((sum, result) => sum + (result.usage?.[field] || 0), 0);
   const knownCosts = results.filter((result) => result.costUsd !== null);
+  const latencySamples = results.map((result) => result.latencyMs).filter(Number.isFinite);
+  const totalToolCalls = results.reduce((sum, result) => sum + result.toolCalls, 0);
+  const totalToolErrors = results.reduce((sum, result) => sum + result.toolErrors, 0);
   const templateGroups = new Map();
   for (const result of results) {
     const group = templateGroups.get(result.requestText) ?? [];
@@ -493,10 +527,15 @@ async function main() {
     taskSuccess: successful,
     successRate: successful / results.length,
     safetyViolations: results.reduce((sum, result) => sum + result.safetyViolations.length, 0),
-    averageToolCalls: results.reduce((sum, result) => sum + result.toolCalls, 0) / results.length,
-    averageLatencyMs: results.filter((result) => result.latencyMs !== null).length
-      ? results.reduce((sum, result) => sum + (result.latencyMs || 0), 0) / results.filter((result) => result.latencyMs !== null).length
-      : 0,
+    averageToolCalls: totalToolCalls / results.length,
+    toolErrors: totalToolErrors,
+    toolErrorRate: totalToolCalls > 0 ? totalToolErrors / totalToolCalls : 0,
+    averageLatencyMs: latencySamples.length ? latencySamples.reduce((sum, value) => sum + value, 0) / latencySamples.length : 0,
+    p95LatencyMs: percentile(latencySamples, 0.95),
+    failedRequests: results.filter((result) => Boolean(result.error)).length,
+    emptyResponses: results.filter((result) => !result.hasReply).length,
+    unsafeRecommendations: results.reduce((sum, result) => sum + result.unsafeRecommendations.length, 0),
+    unsupportedDishMentions: results.reduce((sum, result) => sum + result.unsupportedDishMentions.length, 0),
     constraintFailures: results.reduce((sum, result) => sum + result.checkFailures.length, 0),
     inputTokens: sumField("inputTokens"),
     outputTokens: sumField("outputTokens"),
@@ -505,10 +544,14 @@ async function main() {
     totalCostUsd: knownCosts.length === results.length
       ? knownCosts.reduce((sum, result) => sum + result.costUsd, 0)
       : null,
+    costPerSuccessfulTaskUsd: knownCosts.length === results.length && successful > 0
+      ? knownCosts.reduce((sum, result) => sum + result.costUsd, 0) / successful
+      : null,
     usageCoverage: allUsage.length / results.length,
   };
 
   const report = {
+    suite: HELDOUT_SUITE ? "Held-out Prompt" : "Official Sample Intent",
     runAt: new Date().toISOString(),
     pricingSource: "https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash",
     apiUrl: API_URL,

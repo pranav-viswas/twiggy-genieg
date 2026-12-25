@@ -81,6 +81,12 @@ export function summarizeToolResultForClient(
   switch (toolName) {
     case "search_restaurants": {
       const restaurants = Array.isArray(obj.restaurants) ? obj.restaurants : [];
+      const evidenceDishNames = restaurants
+        .flatMap((restaurant) => Array.isArray(restaurant?.sampleSafeDishes) ? restaurant.sampleSafeDishes : [])
+        .filter((dish) => dish?.safety?.safe === true && dish?.isAvailable !== false)
+        .map((dish) => String(dish?.name ?? "").trim())
+        .filter(Boolean)
+        .slice(0, 24);
       return {
         city: obj.city ?? null,
         exactMatchRequested: Boolean(obj.exactMatchRequested),
@@ -88,16 +94,24 @@ export function summarizeToolResultForClient(
         requestedName: obj.requestedName ?? null,
         restaurantCount: restaurants.length,
         message: obj.message ?? null,
+        evidenceDishNames,
       };
     }
     case "get_menu": {
       const restaurant = obj.restaurant as Record<string, unknown> | undefined;
+      const dishes = Array.isArray(obj.dishes) ? obj.dishes : [];
+      const evidenceDishNames = dishes
+        .filter((dish) => dish?.safety?.safe === true && dish?.isAvailable !== false)
+        .map((dish) => String(dish?.name ?? "").trim())
+        .filter(Boolean)
+        .slice(0, 30);
       return {
         restaurantId: restaurant?.id ?? null,
         restaurantName: restaurant?.name ?? null,
         isOpen: restaurant?.isOpen ?? null,
         safeDishCount: obj.safeDishCount ?? 0,
         totalDishCount: obj.totalDishCount ?? 0,
+        evidenceDishNames,
       };
     }
     case "add_to_cart":
@@ -110,6 +124,7 @@ export function summarizeToolResultForClient(
         restaurantId: restaurant?.id ?? null,
         restaurantName: restaurant?.name ?? null,
         itemCount: items.length,
+        evidenceDishNames: items.map((item) => String(item?.name ?? "").trim()).filter(Boolean),
         totalPaise: pricing?.totalPaise ?? 0,
         deliveryFeePaise: pricing?.deliveryFeePaise ?? 0,
         etaMinutes: obj.etaMinutes ?? null,
@@ -118,8 +133,10 @@ export function summarizeToolResultForClient(
       };
     }
     case "preview_order": {
+      const items = Array.isArray(obj.items) ? obj.items : [];
       return {
         confirmationId: obj.confirmationId ?? null,
+        evidenceDishNames: items.map((item) => String(item?.name ?? "").trim()).filter(Boolean),
         cartVersion: obj.cartVersion ?? null,
         subtotalPaise: obj.subtotalPaise ?? 0,
         deliveryFeePaise: obj.deliveryFeePaise ?? 0,
@@ -133,8 +150,10 @@ export function summarizeToolResultForClient(
     }
     case "place_order": {
       const order = obj.order as Record<string, unknown> | undefined;
+      const items = Array.isArray(order?.items) ? order.items : [];
       return {
         orderId: order?.id ?? null,
+        evidenceDishNames: items.map((item) => String(item?.dishNameSnapshot ?? item?.name ?? "").trim()).filter(Boolean),
         status: order?.status ?? null,
         totalPaise: order?.totalPaise ?? 0,
         etaMinutes: order?.etaMinutes ?? null,

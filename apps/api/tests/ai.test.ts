@@ -5,6 +5,7 @@ import {
   LlmProviderError,
   toGeminiContents,
   buildToolRegistry,
+  summarizeToolResultForClient,
   type GeminiClientLike,
   type LlmGenerateInput,
   type LlmGenerateOutput,
@@ -17,6 +18,40 @@ import {
   OrderService,
 } from "../src/services/index.js";
 import { createInMemoryDb } from "./helpers/inMemoryDb.js";
+
+describe("evidence-safe tool trace summaries", () => {
+  it("exposes only safe, available dish names for evaluator evidence", () => {
+    const summary = summarizeToolResultForClient("get_menu", {
+      restaurant: { id: "R001", name: "Test Kitchen", isOpen: true },
+      safeDishCount: 2,
+      totalDishCount: 3,
+      dishes: [
+        { name: "Paneer Tikka", isAvailable: true, safety: { safe: true } },
+        { name: "Unsafe Curry", isAvailable: true, safety: { safe: false } },
+        { name: "Unavailable Idli", isAvailable: false, safety: { safe: true } },
+      ],
+    });
+    expect(summary.evidenceDishNames).toEqual(["Paneer Tikka"]);
+    expect(JSON.stringify(summary)).not.toContain("Unsafe Curry");
+    expect(JSON.stringify(summary)).not.toContain("Unavailable Idli");
+  });
+
+  it("includes safe menu sample names from restaurant search evidence", () => {
+    const summary = summarizeToolResultForClient("search_restaurants", {
+      city: "Bengaluru",
+      restaurants: [
+        {
+          name: "Test Kitchen",
+          sampleSafeDishes: [
+            { name: "Idli Sambar", isAvailable: true, safety: { safe: true } },
+            { name: "Fish Fry", isAvailable: true, safety: { safe: false } },
+          ],
+        },
+      ],
+    });
+    expect(summary.evidenceDishNames).toEqual(["Idli Sambar"]);
+  });
+});
 
 const APPROVAL_SECRET = "test-ai-hmac-approval-secret-32-bytes!!";
 

@@ -177,25 +177,17 @@ See [MCP integration details](apps/api/MCP.md) for the official client example a
 
 Run against a deployed or locally running API with a valid Gemini key configured on the API server.
 
-```powershell
-$env:EVAL_API_URL = "http://localhost:4000"
-$env:GEMINI_MODEL = "gemini-3.8-flash"
-$env:GEMINI_BILLING_TIER = "paid"
-pnpm eval:intents --count 25
-```
+Official sample benchmark:
+- pnpm eval:test
+- pnpm eval:intents --count 25
+- pnpm eval:intents --all
 
-Run the complete dataset:
+Separate held-out benchmark:
+- pnpm eval:heldout
 
-```powershell
-pnpm eval:intents --all
-```
+The official 40-intent suite writes docs/EVAL_RESULTS.md and docs/eval-results.json. The separate 30-prompt held-out suite writes docs/HELDOUT_EVAL_RESULTS.md and docs/heldout-eval-results.json; it includes Hinglish, multiple simultaneous constraints, ambiguous requests, exact-name handling, allergy uncertainty and prompt-injection cases. Held-out prompts must not be mixed into or reported as official sample-intent scores.
 
-First run the evaluator's deterministic safety self-test with `pnpm eval:test`. The evaluator creates a new test user per intent, calls the real streaming chat route, checks cart contents and dish names recommended in the assistant's reply against the official dataset (including diet, Jain and allergen rules), counts tool calls and latency, records model-reported token usage, estimates Gemini cost at the Standard list rates applicable on the run date, and writes:
-
-- `docs/EVAL_RESULTS.md`
-- `docs/eval-results.json`
-
-Do not write evaluation scores into this README until a real run has completed. The evaluator's deterministic checks are documented in the report; they are not a claim to reproduce the organizer's hidden scoring implementation.
+The evaluator records task/constraint outcomes, tool calls and errors, unsafe recommendations, unsupported dataset-dish claims without catalogue/cart evidence, average and p95 latency, token usage, estimated cost, and cost per successful task. These are engineering diagnostics, not a claim to reproduce the organizer's hidden scoring implementation. Review failures and borderline language cases manually.
 
 ## Competition requirements and engineering notes
 

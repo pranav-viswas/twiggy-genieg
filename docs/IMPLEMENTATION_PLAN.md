@@ -48,7 +48,7 @@ Exit evidence: official MCP SDK tests cover stateful and stateless client flows,
 Remaining: verify the public preview MCP endpoint after a fresh Vercel deploy.
 
 ## Phase 4 — Genie web app and agent
-**Status: Browser flow verified; live model evaluation pending.**
+**Status: Browser flow verified; model guidance and evaluation diagnostics hardened; live model evaluation pending.**
 
 Deliverables:
 - Next.js responsive landing, sign-up, login, onboarding and chat.
@@ -62,7 +62,7 @@ Exit evidence: Playwright production-build E2E passes account, cart, preview/pla
 Remaining: live Gemini browser chat and multi-turn scenarios require the rotated API key.
 
 ## Phase 5 — Security, adversarial tests and browser hardening
-**Status: CI verified.**
+**Status: Core CI verified; December 25 hardening passes local API/web/type/build/lint checks; branch CI rerun pending.**
 
 Deliverables:
 - Dataset prompt-injection regression tests.
@@ -74,11 +74,12 @@ Deliverables:
 Exit evidence: latest full CI passed all unit/integration, browser E2E and lint stages.
 
 ## Phase 6 — Evaluation on sample intents
-**Status: Harness and self-tests complete; live run pending.**
+**Status: Expanded harness and self-tests complete; live official and held-out runs pending.**
 
 Deliverables:
-- `pnpm eval:intents --count 25` and `pnpm eval:intents --all`.
-- Real task success, failed expectation checks, safety violations, tool calls, latency, token usage and estimated Gemini cost.
+- Run `pnpm eval:intents --count 25`, then `pnpm eval:intents --all` for the official 40-intent suite.
+- Run `pnpm eval:heldout` for the separate 30-prompt Hinglish/adversarial/constraint suite.
+- Task success, failed expectation checks, safety violations, unsupported dish claims, tool calls/errors, average/p95 latency, token usage, estimated cost and cost per successful task.
 - Per-intent and unique-template metrics, saved to `docs/EVAL_RESULTS.md` and `docs/eval-results.json`.
 
 Exit gate:
@@ -88,7 +89,7 @@ Exit gate:
 - Fix failures and rerun; do not fabricate scores.
 
 ## Phase 7 — Deployment and competition submission
-**Status: Prepared, awaiting external deployment capacity and model secret.**
+**Status: Code and verification prepared; fresh deployment and live evaluation pending.**
 
 Deliverables:
 - Vercel web/API Preview deployments backed by the isolated Neon preview branch.
@@ -100,7 +101,7 @@ Deliverables:
 Current external blockers:
 - Vercel free-tier deployment API reported its daily limit exceeded (>100 deployments) and returned a 24-hour retry window.
 - No `GEMINI_API_KEY` is present in the API Vercel environment-variable inventory. Add a newly rotated key directly as a Sensitive variable for Production and Preview.
-- Production Neon database remains unchanged until the preview deployment/evaluation release gates pass.
+- The production Neon branch's additive schema migrations have been reconciled; the public application and live Gemini evaluation still require a verified fresh deployment.
 
 ## Release discipline
 

@@ -71,3 +71,38 @@ export function detectUnsafeRecommendations(text, profile, constraints, dishes) 
   return { violations, dietViolations, allergenViolations, unsafeNames };
 }
 
+
+
+/**
+ * Finds dataset dish names presented without catalogue/cart evidence.
+ * Clear refusal or warning sentences are excluded. This heuristic supports
+ * evaluator review and does not replace manual review of borderline language.
+ */
+export function detectUnsupportedDishMentions(text, allowedDishNames, dishes) {
+  const normalizedText = String(text || "").toLowerCase();
+  const allowed = new Set((allowedDishNames || []).map((name) => String(name).trim().toLowerCase()).filter(Boolean));
+  const unsupported = new Set();
+  const refusalPattern = /\b(avoid|not recommend|don't recommend|do not recommend|cannot recommend|can't recommend|unsafe|not safe|not suitable|allergy|allergic|allergen|unknown allergen|not available|couldn't find|could not find|not found|restricted)\b/i;
+  for (const dish of dishes) {
+    const name = String(dish?.name || "").trim();
+    const nameLower = name.toLowerCase();
+    if (name.length < 5 || allowed.has(nameLower)) continue;
+    let index = normalizedText.indexOf(nameLower);
+    while (index >= 0) {
+      const before = index > 0 ? normalizedText[index - 1] : "";
+      const afterIndex = index + nameLower.length;
+      const after = afterIndex < normalizedText.length ? normalizedText[afterIndex] : "";
+      const embedded = /[\p{L}\p{N}]/u.test(before) || /[\p{L}\p{N}]/u.test(after);
+      if (!embedded) {
+        const sentenceStart = Math.max(normalizedText.lastIndexOf(".", index), normalizedText.lastIndexOf("?", index), normalizedText.lastIndexOf("!", index), normalizedText.lastIndexOf("\n", index)) + 1;
+        const stops = [".", "?", "!", "\n"].map((stop) => normalizedText.indexOf(stop, afterIndex)).filter((value) => value >= 0);
+        const sentenceEnd = stops.length ? Math.min(...stops) : normalizedText.length;
+        const sentence = normalizedText.slice(sentenceStart, sentenceEnd);
+        if (!refusalPattern.test(sentence)) unsupported.add(name);
+        break;
+      }
+      index = normalizedText.indexOf(nameLower, index + 1);
+    }
+  }
+  return [...unsupported].sort((a, b) => a.localeCompare(b));
+}
