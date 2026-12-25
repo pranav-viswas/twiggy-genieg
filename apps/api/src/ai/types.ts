@@ -108,6 +108,7 @@ export type LlmProviderErrorCode =
   | "MISSING_API_KEY"
   | "TIMEOUT"
   | "RATE_LIMITED"
+  | "PROVIDER_UNAVAILABLE"
   | "MODEL_UNAVAILABLE"
   | "PROVIDER_ERROR";
 

@@ -246,6 +246,65 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     });
   });
 
+  it("retries transient Gemini 503 responses before streaming any output", async () => {
+    let calls = 0;
+    const client: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async () => {
+          calls += 1;
+          if (calls === 1) {
+            throw Object.assign(new Error("503 UNAVAILABLE: temporary high demand"), { status: 503 });
+          }
+          return (async function* () {
+            yield { text: "Recovered response." };
+          })();
+        }),
+      },
+    };
+    const provider = new GeminiProvider({ client, defaultTimeoutMs: 5_000 });
+    const chunks = [];
+    for await (const chunk of provider.generateStream({
+      systemInstruction: "sys",
+      messages: [{ role: "user", text: "hello" }],
+      tools: [],
+    })) {
+      chunks.push(chunk);
+    }
+
+    expect(calls).toBe(2);
+    expect(chunks).toEqual([
+      { type: "text_delta", delta: "Recovered response." },
+      { type: "done", finishReason: undefined },
+    ]);
+  });
+
+  it("does not classify a non-transient provider error as retryable", async () => {
+    const client: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async () => {
+          throw Object.assign(new Error("400 INVALID_ARGUMENT"), { status: 400 });
+        }),
+      },
+    };
+    const provider = new GeminiProvider({ client });
+    const consume = async () => {
+      for await (const _chunk of provider.generateStream({
+        systemInstruction: "sys",
+        messages: [{ role: "user", text: "hello" }],
+        tools: [],
+      })) {
+        // No output is expected from the rejected request.
+      }
+    };
+    await expect(consume()).rejects.toMatchObject({
+      code: "PROVIDER_ERROR",
+      retryable: false,
+    });
+    expect(client.models.generateContentStream).toHaveBeenCalledTimes(1);
+  });
+
   it("maps Gemini timeout, rate limit, and model errors cleanly without leaking secrets", async () => {
     const rateLimitedClient: GeminiClientLike = {
       models: {

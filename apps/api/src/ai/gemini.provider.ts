@@ -188,6 +188,23 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
   const rawMessage = err instanceof Error ? err.message : String(err);
   const lower = rawMessage.toLowerCase();
 
+  if (
+    status === 503 ||
+    status === 502 ||
+    status === 504 ||
+    lower.includes("service unavailable") ||
+    lower.includes("temporarily unavailable") ||
+    lower.includes("high demand") ||
+    lower.includes('"status": "unavailable"') ||
+    lower.includes('"status":"unavailable"')
+  ) {
+    return new LlmProviderError(
+      "PROVIDER_UNAVAILABLE",
+      "Gemini is temporarily unavailable due to high demand. Please retry shortly.",
+      providerName,
+      true,
+    );
+  }
   if (status === 429 || lower.includes("rate limit") || lower.includes("resource_exhausted")) {
     return new LlmProviderError(
       "RATE_LIMITED",
@@ -421,34 +438,61 @@ export class GeminiProvider implements LlmProvider {
     let iterator: AsyncIterator<GeminiStreamChunkLike> | undefined;
     let completed = false;
     try {
-      const stream = await Promise.race([
-        this.client.models.generateContentStream({
-          model: this.model,
-          contents,
-          config: {
-            abortSignal: abortController.signal,
-            systemInstruction: input.systemInstruction,
-            thinkingConfig: {
-              includeThoughts: false,
-              thinkingLevel: ThinkingLevel.LOW,
-            },
-            tools:
-              input.tools.length > 0
-                ? [
-                    {
-                      functionDeclarations: input.tools.map((tool) => ({
-                        name: tool.name,
-                        description: tool.description,
-                        parametersJsonSchema: tool.parametersJsonSchema,
-                      })),
-                    },
-                  ]
-                : undefined,
-          },
-        }),
-        timeoutPromise,
-        abortPromise,
-      ]);
+      // Retry only while the provider has not emitted any stream chunk. Once
+      // generation begins, never restart it: that prevents duplicate user text
+      // or repeated tool calls (including order/cart actions).
+      let stream: AsyncIterable<GeminiStreamChunkLike> | undefined;
+      let retryCount = 0;
+      while (!stream) {
+        try {
+          stream = await Promise.race([
+            this.client.models.generateContentStream({
+              model: this.model,
+              contents,
+              config: {
+                abortSignal: abortController.signal,
+                systemInstruction: input.systemInstruction,
+                thinkingConfig: {
+                  includeThoughts: false,
+                  thinkingLevel: ThinkingLevel.LOW,
+                },
+                tools:
+                  input.tools.length > 0
+                    ? [
+                        {
+                          functionDeclarations: input.tools.map((tool) => ({
+                            name: tool.name,
+                            description: tool.description,
+                            parametersJsonSchema: tool.parametersJsonSchema,
+                          })),
+                        },
+                      ]
+                    : undefined,
+              },
+            }),
+            timeoutPromise,
+            abortPromise,
+          ]);
+        } catch (err) {
+          if (input.signal?.aborted) return;
+          if (timeoutError) throw timeoutError;
+
+          const providerError = mapProviderError(err, this.name);
+          const isTransient = providerError.code === "PROVIDER_UNAVAILABLE" ||
+            providerError.code === "RATE_LIMITED";
+          if (!isTransient || retryCount >= 2) {
+            throw providerError;
+          }
+
+          const backoffMs = 500 * 2 ** retryCount + Math.floor(Math.random() * 250);
+          retryCount += 1;
+          await Promise.race([
+            new Promise<void>((resolve) => setTimeout(resolve, backoffMs)),
+            timeoutPromise,
+            abortPromise,
+          ]);
+        }
+      }
 
       iterator = stream[Symbol.asyncIterator]();
       let finishReason: string | undefined;
