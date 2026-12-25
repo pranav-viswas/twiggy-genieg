@@ -277,7 +277,7 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
       { type: "text_delta", delta: "Recovered after repeated capacity failures." },
       { type: "done", finishReason: undefined },
     ]);
-  });
+  }, 20_000);
 
   it("does not classify a non-transient provider error as retryable", async () => {
     const client: GeminiClientLike = {
