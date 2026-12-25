@@ -151,14 +151,19 @@ jobs:
             /tmp/twiggy-web.log
           if-no-files-found: ignore
 
-      # Non-blocking only while the existing Vercel Preview alias still points
-      # at an older deployment. Remove continue-on-error after the fixed commit is deployed.
-      - name: Smoke-test public API Preview and stateless MCP (deployment pending)
+      # The branch Preview alias is current; remote order lifecycle is a blocking gate.
+      - name: Smoke-test public API Preview and full stateless MCP order lifecycle
         if: github.ref == 'refs/heads/agent/competition-hardening'
-        continue-on-error: true
         env:
           API_PUBLIC_URL: https://twiggy-genie-api-preview.vercel.app
         run: pnpm --filter @twiggy/api remote:smoke
+
+      - name: Live browser-to-production Gemini SSE and CORS smoke
+        if: github.ref == 'refs/heads/agent/competition-hardening'
+        env:
+          LIVE_WEB_URL: https://twiggy-genie-olive-omega.vercel.app
+          LIVE_API_URL: https://twiggy-genie-api-sigma.vercel.app
+        run: npx --yes --package=playwright@1.66.1 -c 'export PLAYWRIGHT_PACKAGE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")"; node scripts/live-web-chat-smoke.mjs'
 
       - name: Lint
         run: pnpm lint

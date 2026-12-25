@@ -480,7 +480,7 @@ export class GeminiProvider implements LlmProvider {
           const providerError = mapProviderError(err, this.name);
           const isTransient = providerError.code === "PROVIDER_UNAVAILABLE" ||
             providerError.code === "RATE_LIMITED";
-          if (!isTransient || retryCount >= 2) {
+          if (!isTransient || retryCount >= 4) {
             throw providerError;
           }
 

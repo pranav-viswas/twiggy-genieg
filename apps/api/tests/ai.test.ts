@@ -246,23 +246,23 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     });
   });
 
-  it("retries transient Gemini 503 responses before streaming any output", async () => {
+  it("retries repeated transient Gemini 503 responses up to four times before streaming", async () => {
     let calls = 0;
     const client: GeminiClientLike = {
       models: {
         generateContent: vi.fn(async () => ({ text: "unused" })),
         generateContentStream: vi.fn(async () => {
           calls += 1;
-          if (calls === 1) {
+          if (calls <= 4) {
             throw Object.assign(new Error("503 UNAVAILABLE: temporary high demand"), { status: 503 });
           }
           return (async function* () {
-            yield { text: "Recovered response." };
+            yield { text: "Recovered after repeated capacity failures." };
           })();
         }),
       },
     };
-    const provider = new GeminiProvider({ client, defaultTimeoutMs: 5_000 });
+    const provider = new GeminiProvider({ client, defaultTimeoutMs: 15_000 });
     const chunks = [];
     for await (const chunk of provider.generateStream({
       systemInstruction: "sys",
@@ -272,9 +272,9 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
       chunks.push(chunk);
     }
 
-    expect(calls).toBe(2);
+    expect(calls).toBe(5);
     expect(chunks).toEqual([
-      { type: "text_delta", delta: "Recovered response." },
+      { type: "text_delta", delta: "Recovered after repeated capacity failures." },
       { type: "done", finishReason: undefined },
     ]);
   });
