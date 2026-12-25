@@ -83,7 +83,7 @@ async function main() {
                 content: "Use search_restaurants to find one open vegetarian option in Bengaluru under ₹500 including delivery. Briefly explain the safest suitable option. This is a read-only discovery request: do not add anything to cart, preview an order, or place an order.",
               }],
             }),
-            signal: AbortSignal.timeout(90_000),
+            signal: AbortSignal.timeout(180_000),
           });
         } catch (error) {
           await fetch(`${apiUrl}/api/auth/logout`, {

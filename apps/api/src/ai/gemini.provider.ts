@@ -88,12 +88,14 @@ export interface GeminiProviderOptions {
   apiKey?: string;
   model?: string;
   defaultTimeoutMs?: number;
+  /** Maximum wait for the first streamed chunk before retrying the request. */
+  firstChunkTimeoutMs?: number;
   /** Optional injected SDK client for isolated unit tests (no real API key/network needed). */
   client?: GeminiClientLike;
 }
 
-const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const DEFAULT_TIMEOUT_MS = 60_000;
+const DEFAULT_GEMINI_MODEL = "gemini-helium";
+const DEFAULT_TIMEOUT_MS = 120_000;
 
 /**
  * Converts provider-independent messages into Gemini `Content[]`.
@@ -280,11 +282,13 @@ export class GeminiProvider implements LlmProvider {
   public readonly name = "gemini";
   private readonly model: string;
   private readonly defaultTimeoutMs: number;
+  private readonly firstChunkTimeoutMs: number;
   private readonly client: GeminiClientLike;
 
   constructor(options: GeminiProviderOptions = {}) {
     this.model = options.model?.trim() || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.firstChunkTimeoutMs = options.firstChunkTimeoutMs ?? 20_000;
 
     if (options.client) {
       this.client = options.client;
@@ -408,8 +412,15 @@ export class GeminiProvider implements LlmProvider {
 
     const timeoutMs = input.timeoutMs ?? this.defaultTimeoutMs;
     const contents = toGeminiContents(input.messages);
-    const abortController = new AbortController();
-    let timeoutError: LlmProviderError | undefined;
+    const timeoutError = new LlmProviderError(
+      "TIMEOUT",
+      `Gemini stream timed out after ${timeoutMs}ms.`,
+      this.name,
+      true,
+    );
+
+    let activeAbortController: AbortController | undefined;
+    let overallTimedOut = false;
     let rejectTimeout: (reason?: unknown) => void = () => undefined;
     let rejectAbort: (reason?: unknown) => void = () => undefined;
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
@@ -418,39 +429,65 @@ export class GeminiProvider implements LlmProvider {
     const abortPromise = new Promise<never>((_resolve, reject) => {
       rejectAbort = reject;
     });
+
     const onAbort = () => {
-      abortController.abort(input.signal?.reason);
+      activeAbortController?.abort(input.signal?.reason);
       rejectAbort(input.signal?.reason ?? new Error("Gemini stream was cancelled."));
     };
     input.signal?.addEventListener("abort", onAbort, { once: true });
 
-    const timer = setTimeout(() => {
-      timeoutError = new LlmProviderError(
-        "TIMEOUT",
-        "Gemini stream timed out after " + timeoutMs + "ms.",
-        this.name,
-        true,
-      );
-      abortController.abort(timeoutError);
+    const overallTimer = setTimeout(() => {
+      overallTimedOut = true;
+      activeAbortController?.abort(timeoutError);
       rejectTimeout(timeoutError);
     }, timeoutMs);
 
     let iterator: AsyncIterator<GeminiStreamChunkLike> | undefined;
+    let firstResult: IteratorResult<GeminiStreamChunkLike> | undefined;
     let completed = false;
+
     try {
-      // Retry only while the provider has not emitted any stream chunk. Once
-      // generation begins, never restart it: that prevents duplicate user text
-      // or repeated tool calls (including order/cart actions).
-      let stream: AsyncIterable<GeminiStreamChunkLike> | undefined;
+      // Each first-chunk attempt has its own AbortController and deadline. A
+      // timed-out request is cancelled client-side before retrying. The overall
+      // deadline still bounds the entire response, so retries cannot keep a
+      // serverless request open indefinitely.
       let retryCount = 0;
-      while (!stream) {
+      while (!iterator) {
+        if (input.signal?.aborted) return;
+        const remainingMs = timeoutMs - (Date.now() - (timeoutMs - Math.max(0, timeoutMs)));
+        void remainingMs;
+
+        const attemptController = new AbortController();
+        activeAbortController = attemptController;
+        let attemptTimedOut = false;
+        let rejectAttemptTimeout: (reason?: unknown) => void = () => undefined;
+        const attemptTimeoutPromise = new Promise<never>((_resolve, reject) => {
+          rejectAttemptTimeout = reject;
+        });
+        const attemptTimeoutMs = Math.max(1, Math.min(
+          this.firstChunkTimeoutMs,
+          timeoutMs,
+        ));
+        const attemptTimer = setTimeout(() => {
+          attemptTimedOut = true;
+          const firstChunkTimeout = new LlmProviderError(
+            "TIMEOUT",
+            `Gemini did not begin streaming within ${attemptTimeoutMs}ms.`,
+            this.name,
+            true,
+          );
+          attemptController.abort(firstChunkTimeout);
+          rejectAttemptTimeout(firstChunkTimeout);
+        }, attemptTimeoutMs);
+
+        let attemptIterator: AsyncIterator<GeminiStreamChunkLike> | undefined;
         try {
-          stream = await Promise.race([
+          const stream = await Promise.race([
             this.client.models.generateContentStream({
               model: this.model,
               contents,
               config: {
-                abortSignal: abortController.signal,
+                abortSignal: attemptController.signal,
                 systemInstruction: input.systemInstruction,
                 thinkingConfig: {
                   includeThoughts: false,
@@ -470,18 +507,40 @@ export class GeminiProvider implements LlmProvider {
                     : undefined,
               },
             }),
+            attemptTimeoutPromise,
             timeoutPromise,
             abortPromise,
           ]);
+
+          attemptIterator = stream[Symbol.asyncIterator]();
+          firstResult = await Promise.race([
+            attemptIterator.next(),
+            attemptTimeoutPromise,
+            timeoutPromise,
+            abortPromise,
+          ]);
+          iterator = attemptIterator;
         } catch (err) {
+          clearTimeout(attemptTimer);
           if (input.signal?.aborted) return;
-          if (timeoutError) throw timeoutError;
+          if (overallTimedOut) throw timeoutError;
 
           const providerError = mapProviderError(err, this.name);
-          const isTransient = providerError.code === "PROVIDER_UNAVAILABLE" ||
-            providerError.code === "RATE_LIMITED";
-          if (!isTransient || retryCount >= 4) {
+          const retryable =
+            providerError.code === "PROVIDER_UNAVAILABLE" ||
+            providerError.code === "RATE_LIMITED" ||
+            (attemptTimedOut && providerError.code === "TIMEOUT");
+
+          if (!retryable || retryCount >= 4) {
             throw providerError;
+          }
+
+          attemptController.abort(providerError);
+          if (attemptIterator?.return) {
+            void Promise.resolve(attemptIterator.return()).catch(() => undefined);
+          }
+          if (activeAbortController === attemptController) {
+            activeAbortController = undefined;
           }
 
           const backoffMs = 500 * 2 ** retryCount + Math.floor(Math.random() * 250);
@@ -491,19 +550,23 @@ export class GeminiProvider implements LlmProvider {
             timeoutPromise,
             abortPromise,
           ]);
+        } finally {
+          clearTimeout(attemptTimer);
         }
       }
 
-      iterator = stream[Symbol.asyncIterator]();
       let finishReason: string | undefined;
       let usage: LlmTokenUsage | undefined;
+      let pendingResult = firstResult;
 
       while (true) {
-        const next = await Promise.race([
+        const next = pendingResult ?? await Promise.race([
           iterator.next(),
           timeoutPromise,
           abortPromise,
         ]);
+        pendingResult = undefined;
+
         if (input.signal?.aborted) return;
         if (next.done) {
           completed = true;
@@ -565,13 +628,13 @@ export class GeminiProvider implements LlmProvider {
       yield { type: "done", finishReason, ...(usage ? { usage } : {}) };
     } catch (err) {
       if (input.signal?.aborted) return;
-      if (timeoutError) throw timeoutError;
-      throw mapProviderError(err, this.name);
+      logProviderFailure(err, this.model);
+      throw overallTimedOut ? timeoutError : mapProviderError(err, this.name);
     } finally {
-      clearTimeout(timer);
+      clearTimeout(overallTimer);
       input.signal?.removeEventListener("abort", onAbort);
       if (!completed) {
-        abortController.abort();
+        activeAbortController?.abort();
         if (iterator?.return) {
           void Promise.resolve(iterator.return()).catch(() => undefined);
         }

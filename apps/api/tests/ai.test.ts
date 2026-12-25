@@ -246,6 +246,54 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     });
   });
 
+  it("retries a stalled first stream chunk after aborting each timed-out attempt", async () => {
+    let calls = 0;
+    const abortedSignals: AbortSignal[] = [];
+    const client: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async ({ config }) => {
+          calls += 1;
+          const signal = config?.abortSignal;
+          if (signal) abortedSignals.push(signal);
+          if (calls <= 2) {
+            return {
+              [Symbol.asyncIterator]() {
+                return {
+                  next: () => new Promise<IteratorResult<GeminiStreamChunkLike>>(() => undefined),
+                  return: async () => ({ done: true, value: undefined }),
+                };
+              },
+            };
+          }
+          return (async function* () {
+            yield { text: "Recovered after first-chunk timeouts." };
+          })();
+        }),
+      },
+    };
+    const provider = new GeminiProvider({
+      client,
+      defaultTimeoutMs: 5_000,
+      firstChunkTimeoutMs: 20,
+    });
+    const chunks = [];
+    for await (const chunk of provider.generateStream({
+      systemInstruction: "sys",
+      messages: [{ role: "user", text: "hello" }],
+      tools: [],
+    })) {
+      chunks.push(chunk);
+    }
+
+    expect(calls).toBe(3);
+    expect(abortedSignals.slice(0, 2).every((signal) => signal.aborted)).toBe(true);
+    expect(chunks).toEqual([
+      { type: "text_delta", delta: "Recovered after first-chunk timeouts." },
+      { type: "done", finishReason: undefined },
+    ]);
+  }, 10_000);
+
   it("retries repeated transient Gemini 503 responses up to four times before streaming", async () => {
     let calls = 0;
     const client: GeminiClientLike = {
