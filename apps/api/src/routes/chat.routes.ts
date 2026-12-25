@@ -17,6 +17,8 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 30;
 const MAX_CHAT_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 4_000;
+const CHAT_REQUEST_TIMEOUT_MS = 180_000;
+const CHAT_FIRST_CHUNK_TIMEOUT_MS = 25_000;
 
 /**
  * Strict request schema for POST /api/chat.
@@ -106,7 +108,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
 
       let provider: LlmProvider;
       try {
-        provider = deps.llmProvider ?? new GeminiProvider();
+        provider = deps.llmProvider ?? new GeminiProvider({
+          defaultTimeoutMs: CHAT_REQUEST_TIMEOUT_MS,
+          firstChunkTimeoutMs: CHAT_FIRST_CHUNK_TIMEOUT_MS,
+        });
       } catch (err) {
         if (isLlmProviderError(err)) {
           reply.code(503).send({
@@ -126,6 +131,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         cartService: deps.cartService,
         orderService: deps.orderService,
         maxIterations: deps.maxIterations ?? 6,
+        requestTimeoutMs: CHAT_REQUEST_TIMEOUT_MS,
         requireExplicitUserConfirmation: true,
       });
 

@@ -63,3 +63,11 @@
 - The web browser must use the deployed API's exact public URL and CORS allow-list.
 - Runtime secrets must be set in the hosting secret store; no credential is committed.
 - Any API key previously pasted into chat should be revoked and replaced before evaluation/deployment.
+
+
+## Backend reliability work — December 25, 2026
+
+- The live browser smoke exposed that the chat orchestrator's 60-second default overrode the Gemini provider timeout. The backend now uses a 180-second end-to-end chat deadline and a 25-second first-chunk deadline, with up to four retries only before any stream output. Each timed-out attempt is aborted before retrying, preventing duplicate text or tool calls.
+- A streaming API regression test asserts the orchestrator passes the full 180-second deadline to the provider. Existing provider tests cover repeated 503 responses, SDK timeout errors, stalled first chunks, and abort behavior.
+- The regular GitHub CI path is limited to isolated PostgreSQL, backend/API tests, builds, browser E2E and lint. Remote Vercel smoke checks are opt-in through manual workflow dispatch and are not run during backend-only work.
+- Production deployment and live Gemini benchmark phases remain on hold; no new live score is claimed from the failed timeout smoke.

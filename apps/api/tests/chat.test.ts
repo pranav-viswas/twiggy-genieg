@@ -321,6 +321,7 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
     });
 
     expect(res.statusCode).toBe(200);
+    expect(provider.calls[0]?.timeoutMs).toBe(180_000);
     expect(res.headers["content-type"]).toContain("text/event-stream");
     expect(res.headers["cache-control"]).toContain("no-cache");
     expect(res.body).not.toContain(token);

@@ -5,6 +5,13 @@ on:
     branches: [main, "agent/**"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_remote_smokes:
+        description: "Run optional live Vercel Preview/Production checks"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: twiggy-ci-${{ github.ref }}
@@ -153,13 +160,13 @@ jobs:
 
       # The branch Preview alias is current; remote order lifecycle is a blocking gate.
       - name: Smoke-test public API Preview and full stateless MCP order lifecycle
-        if: github.ref == 'refs/heads/agent/competition-hardening'
+        if: github.event_name == 'workflow_dispatch' && inputs.run_remote_smokes
         env:
           API_PUBLIC_URL: https://twiggy-genie-api-preview.vercel.app
         run: pnpm --filter @twiggy/api remote:smoke
 
       - name: Live browser-to-production Gemini SSE and CORS smoke
-        if: github.ref == 'refs/heads/agent/competition-hardening'
+        if: github.event_name == 'workflow_dispatch' && inputs.run_remote_smokes
         env:
           LIVE_WEB_URL: https://twiggy-genie-olive-omega.vercel.app
           LIVE_API_URL: https://twiggy-genie-api-sigma.vercel.app

@@ -95,7 +95,7 @@ export interface GeminiProviderOptions {
 }
 
 const DEFAULT_GEMINI_MODEL = "gemini-helium";
-const DEFAULT_TIMEOUT_MS = 120_000;
+const DEFAULT_TIMEOUT_MS = 180_000;
 
 /**
  * Converts provider-independent messages into Gemini `Content[]`.
@@ -288,7 +288,7 @@ export class GeminiProvider implements LlmProvider {
   constructor(options: GeminiProviderOptions = {}) {
     this.model = options.model?.trim() || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.firstChunkTimeoutMs = options.firstChunkTimeoutMs ?? 20_000;
+    this.firstChunkTimeoutMs = options.firstChunkTimeoutMs ?? 25_000;
 
     if (options.client) {
       this.client = options.client;
