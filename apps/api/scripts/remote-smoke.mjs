@@ -17,7 +17,7 @@ const expectedTools = [
 ].sort();
 
 async function readToolJson(result) {
-  assert.equal(result.isError, false, "MCP tool returned an error.");
+  assert.notEqual(result.isError, true, "MCP tool returned an error.");
   const text = result.content?.find((part) => part.type === "text")?.text;
   assert(text, "MCP tool did not return a JSON text payload.");
   return JSON.parse(text);
