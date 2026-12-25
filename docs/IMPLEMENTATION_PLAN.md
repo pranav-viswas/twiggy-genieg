@@ -35,7 +35,7 @@ Deliverables:
 Exit evidence: REST and domain integration tests pass in CI, including cart tampering/IDOR/high-value/lifecycle cases.
 
 ## Phase 3 — Remote MCP server
-**Status: Implemented and automated client-tested.**
+**Status: Public Preview verified by the full eight-tool order lifecycle smoke (run #299).**
 
 Deliverables:
 - Official Streamable HTTP server on `/mcp`.
@@ -45,10 +45,10 @@ Deliverables:
 
 Exit evidence: official MCP SDK tests cover stateful and stateless client flows, all tools, auth, ownership and high-value approval.
 
-Remaining: verify the public preview MCP endpoint after a fresh Vercel deploy.
+Remaining: rerun after the single final deployment so the latest branch code and environment are loaded; the existing Preview alias passed health, token, stateless MCP and a full search-to-cancel journey after the Preview database migration repair.
 
 ## Phase 4 — Genie web app and agent
-**Status: Browser flow verified; model guidance and evaluation diagnostics hardened; live model evaluation pending.**
+**Status: CI browser E2E passed; model guidance and evaluation diagnostics hardened; live Gemini chat/evaluation pending.**
 
 Deliverables:
 - Next.js responsive landing, sign-up, login, onboarding and chat.
@@ -62,7 +62,7 @@ Exit evidence: Playwright production-build E2E passes account, cart, preview/pla
 Remaining: live Gemini browser chat and multi-turn scenarios require the rotated API key.
 
 ## Phase 5 — Security, adversarial tests and browser hardening
-**Status: Core CI verified; December 25 hardening passes local API/web/type/build/lint checks; branch CI rerun pending.**
+**Status: Verified in GitHub Actions runs #299/#300: Postgres migration/seed, unit/integration tests, builds, browser E2E and lint passed.**
 
 Deliverables:
 - Dataset prompt-injection regression tests.
@@ -89,7 +89,7 @@ Exit gate:
 - Fix failures and rerun; do not fabricate scores.
 
 ## Phase 7 — Deployment and competition submission
-**Status: Code and verification prepared; fresh deployment and live evaluation pending.**
+**Status: Preview migration and public MCP lifecycle verified; one batched production/preview deployment and live Gemini evaluation remain.**
 
 Deliverables:
 - Vercel web/API Preview deployments backed by the isolated Neon preview branch.
@@ -99,9 +99,10 @@ Deliverables:
 - Technical walkthrough/demo path.
 
 Current external blockers:
-- Vercel free-tier deployment API reported its daily limit exceeded (>100 deployments) and returned a 24-hour retry window.
-- No `GEMINI_API_KEY` is present in the API Vercel environment-variable inventory. Add a newly rotated key directly as a Sensitive variable for Production and Preview.
-- The production Neon branch's additive schema migrations have been reconciled; the public application and live Gemini evaluation still require a verified fresh deployment.
+- Vercel previously reported its free-tier daily deployment limit exceeded. No deployments were created during code changes or verification; deployment is intentionally batched once.
+- The Gemini key is present as a sensitive Production-only environment variable and was independently validated against Google's API. The running API predates that environment update; the final deployment must load it. Rotate the exposed key before the final release and never place it in Git or logs.
+- Live Gemini browser chat/streaming, official 40-intent evaluation, the separate 30-prompt held-out run and production deployment verification remain release gates.
+- The Preview Neon child branch is repaired; production database schema and `main` remain unchanged.
 
 ## Release discipline
 

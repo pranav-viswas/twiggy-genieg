@@ -8,15 +8,17 @@
 ## Verified project baseline
 
 - Official dataset audit: 120 restaurants, 3,000 dishes, 40 sample intents and 13 unique request templates.
-- Phases 0–5 are substantially implemented, with the current CI workflow covering dataset integrity, Prisma generation, isolated PostgreSQL migration/seed, typecheck, unit/integration tests, production builds, Chromium browser E2E and lint.
+- Phases 0–5 are implemented and verified by GitHub Actions runs #299/#300: dataset integrity, Prisma generation, isolated PostgreSQL migration/seed, typecheck, full unit/integration tests, production builds, Chromium browser E2E and lint all passed.
 - The application includes a Next.js frontend, Fastify commerce API, PostgreSQL/Prisma data layer, Gemini tool-calling agent and authenticated Streamable HTTP MCP server with eight commerce tools.
 - Core safety rules include diet/allergen filtering, conservative handling of unknown allergen metadata, deterministic final-price checks, closed-restaurant blocking, user-scoped state, explicit order confirmation and additional approval for orders strictly above ₹2,000.
-- The branch has a green pre-batch CI baseline. December 25 evaluator-hardening changes are locally tested and require a fresh GitHub Actions run after commit. The public deployment smoke step remains a separate gate because no Vercel deployments are being created during implementation.
-- A Gemini credential is stored as a sensitive Production environment variable and was independently verified against Google's text-generation API. The running production API predates that environment update; a fresh deployment is still required before the runtime can read it. The exposed credential should be rotated after deployment verification. A key-level test is not proof of a successful live application conversation.
+- Full branch CI is green on commit f021a224f52b2fe0f315260ef6ca2b9e09763e6a. Push-run #299 additionally passed live public Preview health/token and a full eight-tool MCP order lifecycle; no Vercel deployment was created for this verification.
+- A Gemini credential is stored as a sensitive Production-only environment variable and was independently verified against Google's text-generation API. The running API predates that environment update; a fresh batched deployment is required before the runtime can read it. Rotate the exposed credential before the final release. A key-level test is not proof of a successful live application conversation.
 
 ## Phase 7A — Finish deployment and public verification
 
-Do these steps after Vercel permits a new deployment.
+Do these steps once the final Vercel deployment capacity is available. No deployments were created during implementation, CI or Preview MCP verification.
+
+The Neon child branch `twiggy-genie-hardening` had a failed `20261224150000_add_confirmation_prompt_marker` migration because the app role did not own `OrderConfirmation`. The Preview-only repair added the exact nullable `promptedAt` column and reconciled the Prisma migration record as owner. The production Neon branch was not changed.
 
 1. Deploy the current API working branch with the saved secret available to the Production runtime. Do not create deployments after each code edit; deploy once after implementation and all non-deployment checks are complete. Do not place secrets in Git, source files, screenshots or evaluation artifacts.
 2. Verify the deployed API health endpoint returns HTTP 200.
@@ -24,7 +26,7 @@ Do these steps after Vercel permits a new deployment.
 4. Verify authenticated `POST /api/chat` returns a real Gemini streaming response and tool traces.
 5. Verify the deployed web frontend uses the intended production API origin and its CORS policy allows that origin.
 6. Exercise account signup/login/logout, profile persistence, restaurant discovery, menu retrieval, cart add/edit/remove, order preview, separate confirmation, order placement, order tracking and cancellation.
-7. Run a remote Streamable HTTP MCP client against the public `/mcp` endpoint. Verify all eight tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`.
+7. Run a remote Streamable HTTP MCP client against the public `/mcp` endpoint. The existing Preview alias has now passed all eight tools and a safe order lifecycle ending in cancellation. Reverify after the final deployment.
 8. Verify production database migrations and data counts without overwriting the official dataset.
 
 A green health check alone is not an end-to-end acceptance test.
@@ -83,11 +85,7 @@ In addition to task success, measure constraint failures, critical safety violat
 
 ## Optional product improvements — only after release gates
 
-Prioritize:
-1. Explainable recommendations that state why a dish matches the current budget, ETA, spice, diet and allergen constraints.
-2. Stronger Hinglish understanding and regression prompts.
-3. Voice ordering, only if core latency and order flows are stable.
-4. Group ordering, only if sufficient time remains.
+The current batch already adds concise tool-grounded recommendation guidance, Hinglish handling and a separate 30-prompt Hinglish/adversarial held-out suite. Further optional scope should be limited to voice or group ordering only if core deployment, Gemini evaluation and submission gates are complete.
 
 Do not add optional features at the expense of deployment, benchmark quality, safety or submission readiness.
 
@@ -117,7 +115,6 @@ Do not add optional features at the expense of deployment, benchmark quality, sa
 - [ ] Official 25-intent evaluation completed and reviewed.
 - [ ] Official 40-intent evaluation completed and reviewed.
 - [ ] Separate 30-prompt held-out evaluation completed and reviewed.
-- [ ] Held-out prompt set completed and reviewed.
 - [ ] Critical safety and unauthorized-order regressions remain at zero.
 - [ ] Actual evaluation reports and documentation are committed.
 - [ ] Final branch/PR state is approved and easy to inspect.

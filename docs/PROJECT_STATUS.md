@@ -25,22 +25,23 @@
 - [x] Tool-result traces expose only bounded safe/available dish names as evidence; raw restaurant descriptions and secrets are not exposed.
 - [x] Agent instructions request concise tool-grounded recommendation explanations and honest constraint-relaxation questions.
 
-## Verification after the December 25 evaluation-hardening batch
+## Verification after the December 25 hardening batch
 
-- Dataset audit and checksum verification passed: 120 restaurants, 3,000 dishes, 40 official intents and 13 unique official request templates.
-- pnpm eval:test passed, including unsupported-dish evidence checks and validation of all 30 held-out prompts across 29 categories.
-- pnpm typecheck, all 58 API tests, all 8 web tests, production builds and pnpm lint passed in the sandbox.
-- The complete root pnpm test command was not fully verifiable in the sandbox because the sandbox has no PostgreSQL DATABASE_URL; the two database-package suites require PostgreSQL. The GitHub Actions workflow supplies a Postgres 16 service and must confirm those suites after push.
-- No live Gemini benchmark has been run or scored in this work batch. Production's running API deployment predates the saved Gemini secret and needs a fresh deployment before real model evaluation.
+- Official dataset checksum and audit passed: 120 restaurants, 3,000 dishes, 40 official intents and 13 unique official request templates.
+- `pnpm eval:test` passed, including unsupported-dish evidence checks and validation of all 30 held-out prompts across 29 categories.
+- GitHub Actions runs #299 and #300 completed successfully on commit `f021a224f52b2fe0f315260ef6ca2b9e09763e6a`: Postgres 16 migration/seed, typecheck, full unit/integration tests, production builds, Chromium browser E2E and lint all passed.
+- Push-run #299 additionally passed the live public Preview smoke: health, evaluation token, stateless MCP initialization, all eight tools, safe restaurant/menu discovery, cart add/view, order preview/place/track and immediate cancellation.
+- The Preview Neon child branch `twiggy-genie-hardening` had a failed `20261224150000_add_confirmation_prompt_marker` migration because the application role did not own `OrderConfirmation`. The missing nullable `promptedAt` column was added and the Prisma migration record reconciled using the branch owner. The production Neon branch was not changed.
+- No live Gemini benchmark has been run or scored yet. The saved Gemini key is a Production-only environment variable; the running API deployment predates that update. A fresh final deployment is still required before the runtime can read it.
 
 ## In progress / not yet claimed complete
 
-- [ ] Latest GitHub Actions CI run must pass the complete Postgres-backed test, browser E2E, build and lint pipeline after the current changes.
-- [ ] Live browser E2E for signup/login, onboarding, natural-language multi-turn ordering, preview/yes, cart edit, tracking and cancellation.
-- [ ] G3 live SSE route verification with a real HTTP client.
-- [ ] Public remote MCP client session and full order journey.
+- [x] GitHub Actions Postgres-backed migration/seed, full unit/integration tests, build, Chromium browser E2E and lint (runs #299/#300).
+- [x] Public Preview health/token/stateless MCP verification and full eight-tool order lifecycle (push-run #299).
+- [ ] Live Gemini browser chat, genuine natural-language multi-turn ordering and chat SSE against the freshly deployed runtime.
+- [ ] G3 public SSE route verification with a real HTTP client.
 - [ ] Run at least 25 official sample intents, then all 40, and all 30 held-out prompts against the freshly deployed Gemini-enabled API; commit genuine reports only.
-- [ ] Verify deployed web/API origins, CORS, runtime environment and database connection.
+- [ ] Verify production web/API origins, CORS, runtime environment, production database connection and latest deployment.
 - [ ] Merge hardening branch to main only after green CI and user-visible flow verification.
 
 ## Phase sequence
@@ -49,10 +50,10 @@
 |---|---|---|
 | 0 | Brief and dataset audit | Complete |
 | 1 | Monorepo, database and data seeding | Complete |
-| 2 | Commerce services and REST API | Implemented; CI regression verification |
-| 3 | Remote Streamable HTTP MCP | Implemented; remote deployment verification pending |
-| 4 | Genie web agent and cart UI | Implemented; browser E2E pending |
-| 5 | Guardrails, adversarial hardening and end-to-end tests | In progress |
+| 2 | Commerce services and REST API | Implemented; full Postgres-backed CI passed |
+| 3 | Remote Streamable HTTP MCP | Public Preview eight-tool/order lifecycle smoke passed |
+| 4 | Genie web agent and cart UI | Browser E2E passed; live Gemini interaction pending |
+| 5 | Guardrails, adversarial hardening and end-to-end tests | CI and Preview MCP smoke passed |
 | 6 | Official + held-out evaluation and honest results | Expanded harness/self-tests implemented; live runs pending |
 | 7 | Deployment, docs and final submission | In progress |
 
