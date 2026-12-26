@@ -1,7 +1,7 @@
 import type { FastifyInstance, preHandlerHookHandler } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { requireAuth } from "../plugins/auth.js";
-import { orderIdParamsSchema } from "./schemas/rest.schemas.js";
+import { orderIdParamsSchema } from "../schemas/rest.schemas.js";
 import type { OrderService } from "../services/index.js";
 
 const TRACKING_POLL_MS = 1_000;
