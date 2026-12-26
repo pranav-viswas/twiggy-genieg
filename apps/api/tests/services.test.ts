@@ -527,3 +527,43 @@ describe("M1 customer account registration and login", () => {
     await expect(auth.registerAccount(registration)).rejects.toMatchObject({ code: "CONFLICT" });
   });
 });
+
+
+describe("G2 user-scoped order preference memory", () => {
+  it("summarizes only the authenticated user's previously ordered dishes", async () => {
+    const f = buildFixture();
+    const firstUser = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const secondUser = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const firstAuth = await f.authService.verifyBearerToken(firstUser.token);
+    const secondAuth = await f.authService.verifyBearerToken(secondUser.token);
+
+    for (const key of ["memory-first", "memory-second"]) {
+      await f.cartService.addToCart(firstAuth, { dishId: "D0001", quantity: 1 });
+      const preview = await f.orderService.previewOrder(firstAuth);
+      await f.orderService.placeOrder(firstAuth, {
+        confirmationId: preview.confirmationId,
+        idempotencyKey: key,
+      });
+    }
+
+    const memory = await f.orderService.getPreferenceMemory(firstAuth);
+    expect(memory.ordersConsidered).toBe(2);
+    expect(memory.favoriteDishes[0]).toMatchObject({
+      name: "Idli Sambar",
+      quantity: 2,
+      orderCount: 2,
+    });
+
+    const otherUserMemory = await f.orderService.getPreferenceMemory(secondAuth);
+    expect(otherUserMemory.ordersConsidered).toBe(0);
+    expect(otherUserMemory.favoriteDishes).toEqual([]);
+  });
+});
