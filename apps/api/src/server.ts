@@ -13,6 +13,7 @@ import { registerCatalogRoutes } from "./routes/catalog.routes.js";
 import { registerChatRoutes } from "./routes/chat.routes.js";
 import { registerEvalRoutes } from "./routes/eval.routes.js";
 import { registerOrderRoutes } from "./routes/order.routes.js";
+import { registerTrackingRoutes } from "./routes/tracking.routes.js";
 import {
   AuthService,
   CartService,
@@ -89,6 +90,7 @@ export function buildServer(options: BuildServerOptions) {
   registerCatalogRoutes(app, catalogService, bearerAuth);
   registerCartRoutes(app, cartService, bearerAuth);
   registerOrderRoutes(app, orderService, bearerAuth);
+  registerTrackingRoutes(app, orderService, bearerAuth);
   registerChatRoutes(app, {
     catalogService,
     cartService,
