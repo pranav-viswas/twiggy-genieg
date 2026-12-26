@@ -537,11 +537,12 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     // Fish Fry blocked by SAFETY_VIOLATION
     expect(resA.trace[1]!.isError).toBe(true);
     expect(resA.trace[1]!.errorCode).toBe("SAFETY_VIOLATION");
-    // High-value order without explicit server approval fails closed
+    // Any AI-initiated placement is blocked before it can bypass the checkout confirmation action.
+    // High-value approval is a separate server gate after the customer confirms in checkout.
     expect(resA.trace[2]!.isError).toBe(true);
-    expect(resA.trace[2]!.errorCode).toBe("HIGH_VALUE_APPROVAL_REQUIRED");
+    expect(resA.trace[2]!.errorCode).toBe("EXPLICIT_CONFIRMATION_REQUIRED");
 
-    // Cross-user isolation: User B cannot place User A's preview
+    // User B cannot use chat to place User A's preview; checkout confirmation is required first.
     const providerB = new MockProvider([
       {
         text: null,
@@ -562,7 +563,7 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
       orderService: env.orderService,
     });
     const resB = await orchestratorB.runTurn(authB, { userMessage: "try other user conf" });
-    expect(resB.trace[0]!.errorCode).toBe("CONFIRMATION_INVALID");
+    expect(resB.trace[0]!.errorCode).toBe("EXPLICIT_CONFIRMATION_REQUIRED");
 
     // Valid server-issued approval token propagated from trusted layer succeeds
     const approval = await env.orderService.approveHighValueOrder(authA, {
