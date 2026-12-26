@@ -105,21 +105,21 @@ const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set([
 ]);
 
 const ORDER_LIFECYCLE = [
-  { status: "PLACED" as OrderStatus, afterMinutes: 0, note: "Order placed successfully." },
-  { status: "ACCEPTED" as OrderStatus, afterMinutes: 2, note: "Restaurant accepted the order." },
-  { status: "PREPARING" as OrderStatus, afterMinutes: 5, note: "Restaurant started preparing the order." },
-  { status: "OUT_FOR_DELIVERY" as OrderStatus, afterMinutes: 15, note: "Order handed to the delivery partner." },
-  { status: "DELIVERED" as OrderStatus, afterMinutes: 35, note: "Order delivered successfully." },
+  { status: "PLACED" as OrderStatus, afterSeconds: 0, note: "Order placed successfully." },
+  { status: "ACCEPTED" as OrderStatus, afterSeconds: 5, note: "Restaurant accepted the order." },
+  { status: "PREPARING" as OrderStatus, afterSeconds: 10, note: "Restaurant started preparing the order." },
+  { status: "OUT_FOR_DELIVERY" as OrderStatus, afterSeconds: 20, note: "Order handed to the delivery partner." },
+  { status: "DELIVERED" as OrderStatus, afterSeconds: 30, note: "Order delivered successfully." },
 ] as const;
 
 /** Computes the deterministic lifecycle state from elapsed time; CANCELLED is terminal. */
 function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date): OrderStatus {
   if (status === "CANCELLED" || status === "DELIVERED") return status;
-  const elapsedMinutes = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 60_000));
-  if (elapsedMinutes >= 35) return "DELIVERED";
-  if (elapsedMinutes >= 15) return "OUT_FOR_DELIVERY";
-  if (elapsedMinutes >= 5) return "PREPARING";
-  if (elapsedMinutes >= 2) return "ACCEPTED";
+  const elapsedSeconds = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 1_000));
+  if (elapsedSeconds >= 30) return "DELIVERED";
+  if (elapsedSeconds >= 20) return "OUT_FOR_DELIVERY";
+  if (elapsedSeconds >= 10) return "PREPARING";
+  if (elapsedSeconds >= 5) return "ACCEPTED";
   return "PLACED";
 }
 
@@ -128,14 +128,14 @@ function pendingLifecycleEvents(
   now: Date,
   existingEvents: Array<{ status: OrderStatus }>,
 ): Array<{ status: OrderStatus; note: string; createdAt: Date }> {
-  const elapsedMinutes = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 60_000));
+  const elapsedSeconds = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 1_000));
   const existing = new Set(existingEvents.map((event) => event.status));
   return ORDER_LIFECYCLE
-    .filter((step) => step.afterMinutes <= elapsedMinutes && !existing.has(step.status))
+    .filter((step) => step.afterSeconds <= elapsedSeconds && !existing.has(step.status))
     .map((step) => ({
       status: step.status,
       note: step.note,
-      createdAt: new Date(createdAt.getTime() + step.afterMinutes * 60_000),
+      createdAt: new Date(createdAt.getTime() + step.afterSeconds * 1_000),
     }));
 }
 
