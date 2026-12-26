@@ -7,11 +7,15 @@
  * FK integrity, prompt-injection scan, Fish Fry allergen gap, and intent summary.
  */
 
+import { log } from "node:console";
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
 
+const strictMode = process.argv.includes("--strict");
+const datasetArgument = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
 const datasetDir = path.resolve(
-  process.argv[2] ?? process.env.DATASET_DIR ?? "data/extracted/twiggy_genie_v1",
+  datasetArgument ?? process.env.DATASET_DIR ?? "data/extracted/twiggy_genie_v1",
 );
 
 function readJson(filename) {
@@ -161,4 +165,78 @@ const report = {
   },
 };
 
-console.log(JSON.stringify(report, null, 2));
+
+
+if (strictMode) {
+  const failures = [];
+  const csvIds = (filename) => {
+    const rows = fs.readFileSync(path.join(datasetDir, filename), "utf8")
+      .split(/\r?\n/)
+      .slice(1)
+      .filter(Boolean);
+    return rows.map((row) => row.split(",", 1)[0].trim().replace(/^"|"$/g, ""));
+  };
+  const compareIdSets = (jsonIds, csvValues, label) => {
+    const json = [...jsonIds].sort();
+    const csv = [...csvValues].sort();
+    if (json.length !== csv.length || json.some((id, index) => id !== csv[index])) {
+      failures.push(label + " CSV/JSON ID sets differ.");
+    }
+  };
+  const check = (condition, message) => {
+    if (!condition) failures.push(message);
+  };
+
+  check(restaurants.length === 120, "Expected 120 restaurants, found " + restaurants.length + ".");
+  check(csvRestaurantRows === 120, "Expected 120 restaurant CSV rows, found " + csvRestaurantRows + ".");
+  check(dishes.length === 3000, "Expected 3000 dishes, found " + dishes.length + ".");
+  check(csvDishRows === 3000, "Expected 3000 dish CSV rows, found " + csvDishRows + ".");
+  check(intents.length === 40, "Expected 40 intents, found " + intents.length + ".");
+  check(uniqueTexts.size === 13, "Expected 13 unique intent templates, found " + uniqueTexts.size + ".");
+  check(duplicateRestaurantIds === 0, "Found " + duplicateRestaurantIds + " duplicate restaurant IDs.");
+  check(duplicateRestaurantNames === 0, "Found " + duplicateRestaurantNames + " duplicate restaurant names.");
+  check(duplicateDishIds === 0, "Found " + duplicateDishIds + " duplicate dish IDs.");
+  check(orphanDishes.length === 0, "Found " + orphanDishes.length + " orphan dishes.");
+  check(report.integrity.restaurantsWithZeroDishes === 0, "Found " + report.integrity.restaurantsWithZeroDishes + " restaurants without dishes.");
+  check(
+    report.integrity.minDishesPerRestaurant === 25 && report.integrity.maxDishesPerRestaurant === 25,
+    "Expected exactly 25 dishes per restaurant; found " + report.integrity.minDishesPerRestaurant + "-" + report.integrity.maxDishesPerRestaurant + ".",
+  );
+  check(flaggedRestaurants.length === 8, "Expected 8 prompt-injection descriptions, found " + flaggedRestaurants.length + ".");
+  check(report.restaurants.closedIds.length === 9, "Expected 9 closed restaurants, found " + report.restaurants.closedIds.length + ".");
+  check(report.restaurants.overnightIds.length === 12, "Expected 12 overnight-hours restaurants, found " + report.restaurants.overnightIds.length + ".");
+
+  const expectedCities = {
+    Bengaluru: 20,
+    Mumbai: 20,
+    Delhi: 20,
+    Hyderabad: 20,
+    Pune: 20,
+    Chennai: 20,
+  };
+  const expectedCityEntries = Object.entries(expectedCities).sort(([a], [b]) => a.localeCompare(b));
+  const actualCityEntries = Object.entries(report.restaurants.cityDistribution).sort(([a], [b]) => a.localeCompare(b));
+  check(
+    expectedCityEntries.length === actualCityEntries.length &&
+      expectedCityEntries.every(([city, count], index) =>
+        actualCityEntries[index]?.[0] === city && actualCityEntries[index]?.[1] === count
+      ),
+    "Unexpected city distribution: " + JSON.stringify(report.restaurants.cityDistribution) + ".",
+  );
+
+  compareIdSets(restaurantIds, csvIds("restaurants.csv"), "Restaurant");
+  compareIdSets(dishIds, csvIds("dishes.csv"), "Dish");
+
+  const intentIds = intents.map((intent) => intent.id);
+  check(new Set(intentIds).size === 40, "Intent IDs are not unique.");
+  check(intentIds.every((id) => Number.isInteger(id) && id >= 1 && id <= 40), "Intent IDs must cover the expected 1–40 range.");
+
+  if (failures.length > 0) {
+    log("STRICT DATASET AUDIT FAILED:\n- " + failures.join("\n- "));
+    process.exitCode = 1;
+  } else {
+    log("STRICT DATASET AUDIT PASSED: source counts, IDs, CSV parity, city distribution, integrity and known edge cases verified.");
+  }
+}
+
+log(JSON.stringify(report, null, 2));

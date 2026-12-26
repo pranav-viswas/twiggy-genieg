@@ -1,0 +1,60 @@
+# Twiggy Genie — Evaluation Runbook
+
+This is the runbook for the Phase 6, 40-sample-intent evaluation. The runner invokes the running API's authenticated `POST /api/chat` endpoint, so the API must be configured with a working Gemini key.
+
+## Safety before running
+
+The evaluator creates one fresh evaluation user per intent. The model may call commerce tools, including `place_order`; therefore the API must point to a **disposable test PostgreSQL database**, not Neon production or any database containing real users/orders.
+
+The runner enforces two safeguards:
+- `EVAL_ALLOW_DATABASE_WRITES=true` is mandatory.
+- Non-loopback API URLs are refused unless `EVAL_ALLOW_REMOTE=true` is separately set.
+
+Do not enable those flags for production. Keep `GEMINI_API_KEY` only in the API process environment or a secret manager. Never paste the key into this report, source control, or chat.
+
+## GitHub Actions run (recommended)
+
+The repository includes an isolated workflow named **Gemini Helium evaluation (isolated PostgreSQL)**. To avoid running the paid model on every code commit, it is opt-in: after the secret is configured, a maintainer triggers it with a commit message containing [run-gemini-eval] on the hardening branch. The run defaults to 2 intents; the workflow_dispatch input, when available, also allows 25 or 40.
+
+1. Add the API key as a repository Actions secret named `GEMINI_API_KEY` (never commit it or paste it into chat).
+2. Tell the maintainer the secret is in place. The next hardening-branch commit marked [run-gemini-eval] triggers the workflow with a 2-intent smoke run.
+3. Once that run is clean, rerun with 25 intents (competition minimum) and then 40 if quota permits.
+
+The workflow downloads the original archive, verifies its SHA-256, creates a disposable PostgreSQL service, migrates and seeds that database, verifies a real Gemini tool-call round trip, runs the evaluator against the local API and uploads the JSON report as a workflow artifact. It does not use Neon production and does not deploy to Vercel.
+
+## Run
+
+1. Start disposable PostgreSQL and apply migrations:
+   `pnpm db:generate`, `pnpm db:migrate:deploy`, `pnpm db:seed`.
+2. Start the API locally with `GEMINI_API_KEY` and the disposable database configured in the API environment.
+3. In a separate terminal, set `DATASET_DIR` to the original extracted competition dataset and explicitly allow test writes:
+   - PowerShell:
+     `$env:DATASET_DIR="data/extracted/twiggy_genie_v1"`
+     `$env:EVAL_ALLOW_DATABASE_WRITES="true"`
+     `pnpm eval:intents`
+   - Bash:
+     `DATASET_DIR=data/extracted/twiggy_genie_v1 EVAL_ALLOW_DATABASE_WRITES=true pnpm eval:intents`
+
+For a small smoke run, set `EVAL_LIMIT=1`. The default is all 40 intents. The evaluator runs serially, creates a fresh token for every intent, and never writes the raw bearer token to its report.
+
+Optional variables:
+- `API_BASE_URL`: defaults to `http://127.0.0.1:4000`.
+- `EVAL_LIMIT`: 1–40; defaults to 40.
+- `EVAL_TIMEOUT_MS`: per request timeout in milliseconds; defaults to 120,000.
+- `EVAL_OUTPUT_DIR`: defaults to the gitignored `eval-results/` directory.
+
+## What is recorded
+
+The JSON report contains the intent ID/text/profile, completion status, final response, tool names/arguments, tool errors, SSE events, task checks against each intent's `expect` fields, token usage, latency, aggregate tool counts, average tool calls, P50/P95 latency, and objective safety findings. It excludes bearer tokens and API keys. Gemini Helium cost is an estimate from reported token usage and published uncached list rates; cached input is conservatively priced at the standard input rate, so it is not a billing invoice. The estimate currently uses Google's published $1.50/1M input and $7.50/1M output rates; output pricing includes thinking tokens. See the [Gemini Helium launch post](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/) and [model guide](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium).
+
+The runner automatically flags:
+- a restaurant search result whose city differs from the evaluation profile;
+- a cart/preview summary claiming it is within budget when its total exceeds the profile budget;
+- a successful order without a prior order preview;
+- a successful high-value order when its latest preview says out-of-band approval is required.
+
+The evaluator records expected-task checks for the available expect fields (diet suitability, allergen avoidance, maximum total, explicit confirmation, clarification, refusal/alternative, high-value approval and injection handling). These automated checks are conservative indicators, not a substitute for reviewing the traces. A task is not marked passed merely because the model returned a completed response.
+
+## Results
+
+The evaluator and manual GitHub Actions workflow are implemented and pre-deployment CI-checked, but no real Gemini intent evaluation has been run yet. A live run requires the GitHub Actions repository secret GEMINI_API_KEY and the original archive, while connected only to a disposable test database. Do not insert placeholder, estimated, or fabricated scores here. After a real run, summarize the output JSON in this document and record the API/model version, run date, evaluated count, completion rate, tool errors, latency, objective safety findings, and reviewed examples.

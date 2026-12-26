@@ -37,6 +37,7 @@ export function registerCatalogRoutes(
         city: q.city,
         cuisine: q.cuisine,
         query: q.query,
+        minRating: q.minRating,
         exactName: q.exactName,
         onlyOpen: q.onlyOpen,
         minSpiceLevel: q.minSpiceLevel,

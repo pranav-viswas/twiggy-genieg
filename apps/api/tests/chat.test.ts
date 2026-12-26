@@ -217,6 +217,37 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
     expect(trailingAssistant.statusCode).toBe(400);
   });
 
+  it("applies the configured CORS allowlist to streaming responses", async () => {
+    const provider = new StreamingMockProvider([]);
+    const s = createChatServer(provider);
+    const token = await getToken(s);
+
+    const allowed = await s.app.inject({
+      method: "POST",
+      url: "/api/chat",
+      headers: {
+        authorization: `Bearer ${token}`,
+        origin: TEST_ENV.CORS_ORIGIN,
+      },
+      payload: { messages: [{ role: "user", content: "Hello" }] },
+    });
+    expect(allowed.statusCode).toBe(200);
+    expect(allowed.headers["access-control-allow-origin"]).toBe(TEST_ENV.CORS_ORIGIN);
+    expect(allowed.headers["access-control-allow-credentials"]).toBe("true");
+
+    const blocked = await s.app.inject({
+      method: "POST",
+      url: "/api/chat",
+      headers: {
+        authorization: `Bearer ${token}`,
+        origin: "https://attacker.example",
+      },
+      payload: { messages: [{ role: "user", content: "Hello again" }] },
+    });
+    expect(blocked.statusCode).toBe(200);
+    expect(blocked.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
   it("streams incremental text deltas and proper SSE headers with no secret leakage", async () => {
     const provider = new StreamingMockProvider([
       [
@@ -374,7 +405,6 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
       expect(errEvent.code).toBe("RATE_LIMITED");
     }
   });
-
   it("never lets the AI place an order without a trusted checkout confirmation", async () => {
     const provider = new StreamingMockProvider([
       [

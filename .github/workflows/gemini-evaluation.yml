@@ -1,0 +1,164 @@
+name: Gemini Helium evaluation (isolated PostgreSQL)
+
+on:
+  push:
+    branches:
+      - backend-hardening-2026-12-25
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Number of competition intents to run (start with 2, then use 25 or 40)"
+        required: true
+        type: choice
+        options:
+          - "2"
+          - "25"
+          - "40"
+        default: "2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: twiggy-gemini-evaluation
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[run-gemini-eval')
+    name: Run real Gemini evaluation without deploying
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+      DATASET_DIR: data/raw/twiggy_genie_v1
+      GEMINI_MODEL: gemini-helium
+      NODE_ENV: test
+      LOG_LEVEL: warn
+      API_PORT: "4000"
+      API_HOST: 127.0.0.1
+      API_PUBLIC_URL: http://127.0.0.1:4000
+      CORS_ORIGIN: http://127.0.0.1:3000
+      APPROVAL_SECRET: ci-only-gemini-evaluation-secret-minimum-32-bytes
+      EVAL_TOKEN_TTL_HOURS: "1"
+      ORDER_CONFIRMATION_TTL_MINUTES: "10"
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Verify Gemini secret is configured
+        shell: bash
+        run: |
+          if [[ -z "${GEMINI_API_KEY}" ]]; then
+            echo "::error::Add GEMINI_API_KEY as a GitHub Actions repository secret before running this workflow."
+            exit 1
+          fi
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.1
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download and verify the original competition dataset
+        shell: bash
+        run: |
+          mkdir -p data/raw
+          curl --fail --location --retry 3 \
+            "https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip" \
+            --output /tmp/twiggy_genie_v1.zip
+          echo "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f  /tmp/twiggy_genie_v1.zip" | sha256sum --check -
+          unzip -q -o /tmp/twiggy_genie_v1.zip -d data/raw
+          test -f "${DATASET_DIR}/intents.json"
+          node scripts/audit-dataset.mjs "${DATASET_DIR}" --strict
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Apply migrations to disposable PostgreSQL
+        run: pnpm db:migrate:deploy
+
+      - name: Build shared and database workspace dependencies
+        run: |
+          pnpm --filter @twiggy/shared build
+          pnpm --filter @twiggy/db build
+
+      - name: Seed the complete competition dataset into disposable PostgreSQL
+        run: pnpm db:seed
+
+      - name: Create empty root .env for the local diagnostic runner
+        run: touch .env
+
+      - name: Verify real Gemini Helium tool-calling access
+        run: pnpm --filter @twiggy/api check:gemini
+
+      - name: Start the API against disposable PostgreSQL
+        shell: bash
+        run: |
+          pnpm --filter @twiggy/api exec tsx src/server.ts > /tmp/twiggy-api.log 2>&1 &
+          echo $! > /tmp/twiggy-api.pid
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:4000/health > /dev/null; then
+              echo "API is ready."
+              exit 0
+            fi
+            if ! kill -0 "$(cat /tmp/twiggy-api.pid)" 2>/dev/null; then
+              cat /tmp/twiggy-api.log
+              exit 1
+            fi
+            sleep 2
+          done
+          cat /tmp/twiggy-api.log
+          echo "::error::API did not become healthy."
+          exit 1
+
+      - name: Run the requested real Gemini intent evaluation
+        run: pnpm eval:intents
+        env:
+          API_BASE_URL: http://127.0.0.1:4000
+          DATASET_DIR: data/raw/twiggy_genie_v1
+          EVAL_ALLOW_DATABASE_WRITES: "true"
+          EVAL_LIMIT: ${{ inputs.limit || (contains(github.event.head_commit.message, '[run-gemini-eval-40]') && '40') || (contains(github.event.head_commit.message, '[run-gemini-eval-25]') && '25') || '2' }}
+          EVAL_TIMEOUT_MS: "180000"
+          EVAL_OUTPUT_DIR: eval-results
+
+      - name: Upload evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twiggy-gemini-evaluation-${{ inputs.limit }}-intents
+          path: eval-results/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Print API log on failure
+        if: failure()
+        shell: bash
+        run: |
+          if [[ -f /tmp/twiggy-api.log ]]; then
+            sed -E 's/(AIza[0-9A-Za-z_-]{30,})/[REDACTED_API_KEY]/g' /tmp/twiggy-api.log | tail -n 250
+          fi

@@ -39,6 +39,7 @@ export interface OrderPreviewDto {
   totalPaise: number;
   totalRupees: number;
   etaMinutes: number;
+  deliveryAddress: string | null;
   withinBudget: boolean;
   requiresHighValueApproval: boolean;
   expiresAt: string;
@@ -65,7 +66,11 @@ export interface OrderDto {
 }
 
 export async function previewOrder(token: string): Promise<OrderPreviewDto> {
-  return request<OrderPreviewDto>("/api/orders/preview", token, { method: "POST" });
+  return request<OrderPreviewDto>("/api/orders/preview", token, {
+    method: "POST",
+    // Fastify's JSON parser rejects an empty body when Content-Type is application/json.
+    body: JSON.stringify({}),
+  });
 }
 
 export async function approveHighValue(
@@ -93,11 +98,11 @@ export async function placeOrder(
   highValueApprovalToken?: string,
   deliveryAddress?: string,
 ): Promise<OrderDto> {
-  const response = await request<{ order: OrderDto; replayed: boolean }>("/api/orders", token, {
+  const result = await request<{ order: OrderDto; replayed: boolean }>("/api/orders", token, {
     method: "POST",
     body: JSON.stringify({ confirmationId, idempotencyKey, highValueApprovalToken, deliveryAddress }),
   });
-  return response.order;
+  return result.order;
 }
 
 export async function trackOrder(token: string, id: string): Promise<OrderDto> {

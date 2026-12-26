@@ -1,0 +1,125 @@
+name: Backend checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, database integration, tests and build (no deployment)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.1
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Audit private full dataset when present
+        shell: bash
+        run: |
+          if [[ -f data/extracted/twiggy_genie_v1/restaurants.json ]]; then
+            pnpm audit:dataset
+          else
+            echo "::notice::Full competition dataset is excluded from this repository; using the sanitized CI fixture for database integration tests."
+          fi
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+
+      - name: Apply migrations to a fresh PostgreSQL database
+        run: pnpm db:migrate:deploy
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+
+      - name: Verify migration history
+        run: pnpm --filter @twiggy/db exec prisma migrate status
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+
+      - name: Build workspace dependencies for declaration resolution
+        run: |
+          pnpm --filter @twiggy/shared build
+          pnpm --filter @twiggy/db build
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+
+      - name: Seed disposable PostgreSQL database with sanitized fixture
+        run: pnpm db:seed
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+          DATASET_DIR: data/ci/twiggy_genie_v1
+
+      - name: Re-seed to verify idempotency
+        run: pnpm db:seed
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+          DATASET_DIR: data/ci/twiggy_genie_v1
+
+      - name: Verify sanitized CI fixture in PostgreSQL
+        run: pnpm db:verify:ci
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+
+      - name: Typecheck all workspaces
+        run: pnpm typecheck
+
+      - name: Lint source
+        run: pnpm lint
+
+      - name: Run unit and PostgreSQL-backed API/MCP integration tests
+        run: pnpm test
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+          RUN_DB_INTEGRATION_TESTS: "true"
+
+      - name: Install isolated Playwright runner
+        run: npm install --prefix /tmp/twiggy-playwright --no-save --package-lock=false playwright
+
+      - name: Install Chromium and system dependencies
+        run: /tmp/twiggy-playwright/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Run browser smoke flow against disposable PostgreSQL
+        run: node scripts/e2e-web-smoke.mjs
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+          PLAYWRIGHT_MODULE: /tmp/twiggy-playwright/node_modules/playwright/index.mjs
+          E2E_API_ORIGIN: http://127.0.0.1:4000
+          E2E_WEB_ORIGIN: http://127.0.0.1:3000
+
+      - name: Build all workspaces
+        run: pnpm build
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public

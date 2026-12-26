@@ -6,18 +6,30 @@ import {
   type LlmGenerateOutput,
   type LlmProvider,
   type LlmStreamChunk,
+  type LlmUsage,
   type ToolCallRequest,
 } from "./types.js";
+
+export interface GeminiUsageMetadataLike {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  cachedContentTokenCount?: number;
+  toolUsePromptTokenCount?: number;
+  totalTokenCount?: number;
+}
 
 export interface GeminiStreamChunkLike {
   text?: string;
   functionCalls?: FunctionCall[];
+  usageMetadata?: GeminiUsageMetadataLike;
   candidates?: Array<{
     finishReason?: string;
     content?: {
       parts?: Array<{
         text?: string;
         thought?: boolean;
+        thoughtSignature?: string;
         functionCall?: FunctionCall;
       }>;
     };
@@ -38,11 +50,21 @@ export interface GeminiClientLike {
             parametersJsonSchema: Record<string, unknown>;
           }>;
         }>;
+        toolConfig?: {
+          functionCallingConfig?: {
+            mode?: "AUTO" | "ANY" | "NONE";
+            allowedFunctionNames?: string[];
+          };
+        };
       };
     }): Promise<{
       text?: string;
       functionCalls?: FunctionCall[];
-      candidates?: Array<{ finishReason?: string }>;
+      candidates?: Array<{
+        finishReason?: string;
+        content?: { parts?: Part[] };
+      }>;
+      usageMetadata?: GeminiUsageMetadataLike;
     }>;
     generateContentStream?(params: {
       model: string;
@@ -56,6 +78,12 @@ export interface GeminiClientLike {
             parametersJsonSchema: Record<string, unknown>;
           }>;
         }>;
+        toolConfig?: {
+          functionCallingConfig?: {
+            mode?: "AUTO" | "ANY" | "NONE";
+            allowedFunctionNames?: string[];
+          };
+        };
       };
     }): Promise<AsyncIterable<GeminiStreamChunkLike>>;
   };
@@ -69,8 +97,41 @@ export interface GeminiProviderOptions {
   client?: GeminiClientLike;
 }
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-helium";
 const DEFAULT_TIMEOUT_MS = 30_000;
+
+function mapGeminiUsage(metadata?: GeminiUsageMetadataLike): LlmUsage | undefined {
+  if (!metadata) return undefined;
+  const promptTokens = metadata.promptTokenCount ?? 0;
+  const toolPromptTokens = metadata.toolUsePromptTokenCount ?? 0;
+  const outputTokens = metadata.candidatesTokenCount ?? 0;
+  const thoughtsTokens = metadata.thoughtsTokenCount ?? 0;
+  return {
+    inputTokens: promptTokens + toolPromptTokens,
+    outputTokens,
+    thoughtsTokens,
+    cachedInputTokens: metadata.cachedContentTokenCount ?? 0,
+    totalTokens: metadata.totalTokenCount ?? promptTokens + toolPromptTokens + outputTokens + thoughtsTokens,
+  };
+}
+
+type FunctionCallPartLike = {
+  functionCall?: FunctionCall;
+  thoughtSignature?: string;
+};
+
+/** Matches the opaque signature to the exact function call part returned by Gemini. */
+function findThoughtSignature(
+  call: FunctionCall,
+  parts: readonly FunctionCallPartLike[] | undefined,
+): string | undefined {
+  const matchingPart = parts?.find((part) => {
+    if (!part.functionCall) return false;
+    if (call.id && part.functionCall.id) return call.id === part.functionCall.id;
+    return call.name === part.functionCall.name;
+  });
+  return matchingPart?.thoughtSignature;
+}
 
 /**
  * Converts provider-independent messages into Gemini `Content[]`.
@@ -100,10 +161,9 @@ export function toGeminiContents(messages: ConversationMessage[]): Content[] {
         functionResponse: {
           ...(id ? { id } : {}),
           name: msg.toolName,
-          response: {
-            isError: msg.isError,
-            result: msg.result,
-          },
+          // Gemini's FunctionResponse contract uses an explicit output or error member.
+          // See https://googleapis.github.io/js-genai/release_docs/classes/types.FunctionResponse.html
+          response: msg.isError ? { error: msg.result } : { output: msg.result },
         },
       });
       continue;
@@ -127,6 +187,7 @@ export function toGeminiContents(messages: ConversationMessage[]): Content[] {
             name: call.name,
             args: call.args,
           },
+          ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}),
         });
       }
       if (parts.length > 0) {
@@ -142,25 +203,74 @@ export function toGeminiContents(messages: ConversationMessage[]): Content[] {
 function mapProviderError(err: unknown, providerName: string): LlmProviderError {
   if (err instanceof LlmProviderError) return err;
 
-  const status =
-    typeof err === "object" && err !== null && "status" in err
-      ? (err as { status?: unknown }).status
-      : undefined;
+  const errorRecord =
+    typeof err === "object" && err !== null ? (err as Record<string, unknown>) : {};
+  const statusValue = errorRecord.status ?? errorRecord.statusCode;
+  const statusFromField =
+    typeof statusValue === "number"
+      ? statusValue
+      : typeof statusValue === "string" && /^\d{3}$/.test(statusValue)
+        ? Number(statusValue)
+        : undefined;
   const rawMessage = err instanceof Error ? err.message : String(err);
   const lower = rawMessage.toLowerCase();
+  const messageStatus = lower.match(/\b(400|401|403|404|408|413|429|500|502|503|504)\b/);
+  const httpStatus = statusFromField ?? (messageStatus ? Number(messageStatus[1]) : undefined);
+  const errorCode = typeof errorRecord.code === "string" ? errorRecord.code.toLowerCase() : "";
 
-  if (status === 429 || lower.includes("rate limit") || lower.includes("resource_exhausted")) {
+  if (
+    httpStatus === 429 ||
+    errorCode.includes("resource_exhausted") ||
+    lower.includes("rate limit") ||
+    lower.includes("resource_exhausted")
+  ) {
     return new LlmProviderError(
       "RATE_LIMITED",
-      "Gemini rate limit exceeded. Please retry shortly.",
+      "Gemini rate limit or quota was reached. Check the Google AI Studio quota and retry later.",
       providerName,
       true,
     );
   }
-  if (status === 404 || lower.includes("model not found") || lower.includes("not supported")) {
+  if (
+    httpStatus === 401 ||
+    httpStatus === 403 ||
+    errorCode.includes("permission_denied") ||
+    errorCode.includes("unauthenticated") ||
+    lower.includes("api key not valid") ||
+    lower.includes("api_key_invalid") ||
+    lower.includes("unauthenticated") ||
+    lower.includes("permission_denied")
+  ) {
+    return new LlmProviderError(
+      "AUTHENTICATION_FAILED",
+      "Gemini rejected the API key or this key is not permitted to use the configured model. Check the server-side key and its Google project/API restrictions.",
+      providerName,
+      false,
+    );
+  }
+  if (httpStatus === 404 || lower.includes("model not found") || lower.includes("not supported")) {
     return new LlmProviderError(
       "MODEL_UNAVAILABLE",
-      "Configured Gemini model is unavailable.",
+      "The configured Gemini model is unavailable to this API key. Check GEMINI_MODEL and model access.",
+      providerName,
+      false,
+    );
+  }
+  if (
+    (httpStatus === 400 || httpStatus === 413 || errorCode.includes("invalid_argument") || lower.includes("invalid_argument")) &&
+    (lower.includes("thought_signature") || lower.includes("thought signature"))
+  ) {
+    return new LlmProviderError(
+      "INVALID_REQUEST",
+      "Gemini rejected the tool continuation because a required thought signature was missing or changed. The backend must preserve the original signature on the matching function-call part.",
+      providerName,
+      false,
+    );
+  }
+  if (httpStatus === 400 || httpStatus === 413 || errorCode.includes("invalid_argument") || lower.includes("invalid_argument")) {
+    return new LlmProviderError(
+      "INVALID_REQUEST",
+      "Gemini rejected the request or tool-response format. Check the Gemini tool declaration and function-response history.",
       providerName,
       false,
     );
@@ -173,11 +283,19 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
       true,
     );
   }
+  if (httpStatus !== undefined && httpStatus >= 500) {
+    return new LlmProviderError(
+      "PROVIDER_UNAVAILABLE",
+      "Gemini is temporarily unavailable. Please retry shortly.",
+      providerName,
+      true,
+    );
+  }
 
-  // Never include raw provider payloads/keys in surfaced messages.
+  // Never include raw provider payloads, project identifiers, or keys in surfaced messages.
   return new LlmProviderError(
     "PROVIDER_ERROR",
-    "Gemini provider request failed.",
+    "Gemini provider request failed. Check the API server logs and upstream status for details.",
     providerName,
     false,
   );
@@ -236,6 +354,9 @@ export class GeminiProvider implements LlmProvider {
                 },
               ]
             : undefined,
+        toolConfig: input.toolChoice
+          ? { functionCallingConfig: { mode: input.toolChoice } }
+          : undefined,
       },
     });
 
@@ -257,19 +378,25 @@ export class GeminiProvider implements LlmProvider {
         }),
       ]);
 
-      const toolCalls: ToolCallRequest[] = (response.functionCalls ?? []).map((fc) => ({
-        id: fc.id?.trim() ?? "",
-        name: fc.name ?? "",
-        args:
-          typeof fc.args === "object" && fc.args !== null && !Array.isArray(fc.args)
-            ? (fc.args as Record<string, unknown>)
-            : {},
-      }));
+      const responseParts = response.candidates?.[0]?.content?.parts;
+      const toolCalls: ToolCallRequest[] = (response.functionCalls ?? []).map((fc) => {
+        const thoughtSignature = findThoughtSignature(fc, responseParts);
+        return {
+          id: fc.id?.trim() ?? "",
+          name: fc.name ?? "",
+          args:
+            typeof fc.args === "object" && fc.args !== null && !Array.isArray(fc.args)
+              ? (fc.args as Record<string, unknown>)
+              : {},
+          ...(thoughtSignature ? { thoughtSignature } : {}),
+        };
+      });
 
       return {
         text: response.text ?? null,
         toolCalls,
         finishReason: response.candidates?.[0]?.finishReason,
+        usage: mapGeminiUsage(response.usageMetadata),
       };
     } catch (err) {
       throw mapProviderError(err, this.name);
@@ -293,7 +420,7 @@ export class GeminiProvider implements LlmProvider {
       for (const toolCall of output.toolCalls) {
         yield { type: "tool_call", toolCall };
       }
-      yield { type: "done", finishReason: output.finishReason };
+      yield { type: "done", finishReason: output.finishReason, usage: output.usage };
       return;
     }
 
@@ -303,47 +430,85 @@ export class GeminiProvider implements LlmProvider {
 
     const timeoutMs = input.timeoutMs ?? this.defaultTimeoutMs;
     const contents = toGeminiContents(input.messages);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-    }, timeoutMs);
+    const ABORTED = Symbol("aborted");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let abortHandler: (() => void) | undefined;
+    let iterator: AsyncIterator<GeminiStreamChunkLike> | undefined;
+    let streamFinished = false;
 
-    try {
-      const stream = await this.client.models.generateContentStream({
-        model: this.model,
-        contents,
-        config: {
-          systemInstruction: input.systemInstruction,
-          tools:
-            input.tools.length > 0
-              ? [
-                  {
-                    functionDeclarations: input.tools.map((tool) => ({
-                      name: tool.name,
-                      description: tool.description,
-                      parametersJsonSchema: tool.parametersJsonSchema,
-                    })),
-                  },
-                ]
-              : undefined,
-        },
-      });
-
-      let finishReason: string | undefined;
-
-      for await (const chunk of stream) {
-        if (input.signal?.aborted) {
-          return;
-        }
-        if (timedOut) {
-          throw new LlmProviderError(
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(
+          new LlmProviderError(
             "TIMEOUT",
             `Gemini stream timed out after ${timeoutMs}ms.`,
             this.name,
             true,
-          );
+          ),
+        );
+      }, timeoutMs);
+    });
+
+    const abortPromise = input.signal
+      ? new Promise<typeof ABORTED>((resolve) => {
+          if (input.signal?.aborted) {
+            resolve(ABORTED);
+            return;
+          }
+          abortHandler = () => resolve(ABORTED);
+          input.signal?.addEventListener("abort", abortHandler, { once: true });
+        })
+      : new Promise<typeof ABORTED>(() => {});
+
+    const waitFor = <T>(operation: Promise<T>): Promise<T | typeof ABORTED> =>
+      Promise.race([operation, timeoutPromise, abortPromise]);
+
+    try {
+      const stream = await waitFor(
+        this.client.models.generateContentStream({
+          model: this.model,
+          contents,
+          config: {
+            systemInstruction: input.systemInstruction,
+            tools:
+              input.tools.length > 0
+                ? [
+                    {
+                      functionDeclarations: input.tools.map((tool) => ({
+                        name: tool.name,
+                        description: tool.description,
+                        parametersJsonSchema: tool.parametersJsonSchema,
+                      })),
+                    },
+                  ]
+                : undefined,
+            toolConfig: input.toolChoice
+              ? { functionCallingConfig: { mode: input.toolChoice } }
+              : undefined,
+          },
+        }),
+      );
+
+      if (stream === ABORTED) {
+        return;
+      }
+
+      iterator = stream[Symbol.asyncIterator]();
+      let finishReason: string | undefined;
+      let usage: LlmUsage | undefined;
+
+      while (true) {
+        const next = await waitFor(Promise.resolve(iterator.next()));
+        if (next === ABORTED) {
+          return;
+        }
+        if (next.done) {
+          streamFinished = true;
+          break;
         }
 
+        const chunk = next.value;
+        if (chunk.usageMetadata) usage = mapGeminiUsage(chunk.usageMetadata);
         const candidate = chunk.candidates?.[0];
         if (candidate?.finishReason) {
           finishReason = candidate.finishReason;
@@ -368,6 +533,9 @@ export class GeminiProvider implements LlmProvider {
                     !Array.isArray(part.functionCall.args)
                       ? (part.functionCall.args as Record<string, unknown>)
                       : {},
+                  ...(part.thoughtSignature
+                    ? { thoughtSignature: part.thoughtSignature }
+                    : {}),
                 },
               };
             }
@@ -388,17 +556,32 @@ export class GeminiProvider implements LlmProvider {
                 typeof fc.args === "object" && fc.args !== null && !Array.isArray(fc.args)
                   ? (fc.args as Record<string, unknown>)
                   : {},
+              ...(findThoughtSignature(fc, candidate?.content?.parts)
+                ? { thoughtSignature: findThoughtSignature(fc, candidate?.content?.parts) }
+                : {}),
             },
           };
         }
       }
 
-      yield { type: "done", finishReason };
+      yield { type: "done", finishReason, usage };
     } catch (err) {
       if (input.signal?.aborted) return;
       throw mapProviderError(err, this.name);
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
+      if (abortHandler && input.signal) {
+        input.signal.removeEventListener("abort", abortHandler);
+      }
+      if (!streamFinished && iterator?.return) {
+        try {
+          void Promise.resolve(iterator.return()).catch(() => {
+            // Ignore errors while closing a timed-out or aborted upstream stream.
+          });
+        } catch {
+          // Ignore synchronous errors while closing an upstream stream.
+        }
+      }
     }
   }
 }

@@ -35,10 +35,10 @@ In your local `.env` (never committed):
 
 ```env
 GEMINI_API_KEY=<your-real-gemini-api-key>
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-helium
 ```
 
-## Running Mock Tests (No API Key / No Neon Writes)
+## Real Gemini Diagnostic (Uses API quota; no database or commerce writes)\n\nAfter copying the repository-root `.env.example` to `.env` and setting `GEMINI_API_KEY`, run:\n\n```powershell\npnpm --filter @twiggy/api check:gemini\n```\n\nThis sends a harmless two-turn function-calling request to Gemini and confirms that the model accepts the tool result and returns a final answer. The key is never printed. The API's local development command loads the root `.env` automatically. The current default is `gemini-helium`; `GEMINI_MODEL` can override it in the server environment.\n\n## Running Mock Tests (No API Key / No Neon Writes)
 
 ```powershell
 pnpm install

@@ -1,0 +1,28 @@
+[
+  {
+    "id": "R001",
+    "name": "Twiggy CI Kitchen",
+    "city": "Bengaluru",
+    "cuisine": "South Indian",
+    "description": "Sanitized test restaurant. This fixture is only for CI integration checks.",
+    "lat": 12.9716,
+    "lng": 77.5946,
+    "rating": 4.6,
+    "open_hours": "10:00-23:00",
+    "is_open": true,
+    "price_band": 2
+  },
+  {
+    "id": "R002",
+    "name": "Twiggy CI Closed Kitchen",
+    "city": "Bengaluru",
+    "cuisine": "South Indian",
+    "description": "Closed fixture restaurant for database integrity testing.",
+    "lat": 12.9717,
+    "lng": 77.5947,
+    "rating": 4.1,
+    "open_hours": "10:00-18:00",
+    "is_open": false,
+    "price_band": 1
+  }
+]

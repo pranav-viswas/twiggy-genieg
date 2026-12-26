@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
@@ -6,7 +7,9 @@ import type { PrismaClient } from "@twiggy/db";
 import type { LlmProvider } from "./ai/index.js";
 import { registerMcpRoutes } from "./mcp/index.js";
 import { createBearerAuthHook } from "./plugins/auth.js";
+import { isCorsOriginAllowed } from "./plugins/cors.js";
 import { registerErrorHandler } from "./plugins/error-handler.js";
+import { registerAuthRoutes } from "./routes/auth.routes.js";
 import { registerCartRoutes } from "./routes/cart.routes.js";
 import { registerCatalogRoutes } from "./routes/catalog.routes.js";
 import { registerChatRoutes } from "./routes/chat.routes.js";
@@ -45,16 +48,9 @@ export function buildServer(options: BuildServerOptions) {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
-  const isLocalHostOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
-  const allowedOrigins = new Set([env.CORS_ORIGIN]);
-
   app.register(cors, {
     origin: (origin, callback) => {
-      if (!origin || isLocalHostOrigin.test(origin) || allowedOrigins.has(origin)) {
-        callback(null, true);
-        return;
-      }
-      callback(null, false);
+      callback(null, isCorsOriginAllowed(origin, env.CORS_ORIGIN));
     },
     credentials: true,
   });
@@ -83,6 +79,7 @@ export function buildServer(options: BuildServerOptions) {
     timestamp: new Date().toISOString(),
   }));
 
+  registerAuthRoutes(app, authService, bearerAuth);
   registerEvalRoutes(app, authService);
   registerCatalogRoutes(app, catalogService, bearerAuth);
   registerCartRoutes(app, cartService, bearerAuth);
@@ -92,6 +89,7 @@ export function buildServer(options: BuildServerOptions) {
     cartService,
     orderService,
     bearerAuth,
+    corsOrigin: env.CORS_ORIGIN,
     llmProvider: options.llmProvider,
     maxIterations: options.chatMaxIterations,
   });
@@ -109,7 +107,31 @@ export function buildServer(options: BuildServerOptions) {
   };
 }
 
-const isMain = process.argv[1]?.endsWith("server.js") || process.argv[1]?.endsWith("server.ts");
+// Vercel's Node.js runtime loads this file as a serverless function entrypoint.
+// It requires a default handler export; a named Fastify factory alone is not runnable.
+let serverlessAppPromise:
+  | Promise<{ app: ReturnType<typeof buildServer>["app"] }>
+  | undefined;
+
+export default async function handler(
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  // Wrap Fastify in an object: Fastify instances are thenable, so returning one
+  // directly from Promise.then() makes JavaScript await its ready lifecycle.
+  const initialized = await (serverlessAppPromise ??= import("@twiggy/db").then(
+    ({ prisma }) => ({ app: buildServer({ db: prisma }).app }),
+  ));
+
+  await initialized.app.ready();
+  initialized.app.server.emit("request", request, response);
+}
+
+// Local development keeps the normal long-lived Fastify listener. Vercel invokes
+// the default serverless handler above and must never open its own listening port.
+const isMain =
+  process.env.VERCEL !== "1" &&
+  (process.argv[1]?.endsWith("server.js") || process.argv[1]?.endsWith("server.ts"));
 if (isMain) {
   import("@twiggy/db")
     .then(({ prisma }) => {

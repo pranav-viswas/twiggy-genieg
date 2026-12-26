@@ -106,6 +106,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           .max(120)
           .optional()
           .describe("Search text for restaurant name, cuisine, or dish name."),
+        minRating: z.number().min(0).max(5).optional().describe("Minimum restaurant rating from 0 to 5."),
         exactName: z
           .boolean()
           .optional()
@@ -168,6 +169,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           city: args.city,
           cuisine: args.cuisine,
           query: args.query,
+          minRating: args.minRating,
           exactName: args.exactName,
           onlyOpen: args.onlyOpen,
           minSpiceLevel: args.minSpiceLevel,

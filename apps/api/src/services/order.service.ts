@@ -45,6 +45,7 @@ export interface OrderPreviewDto {
   totalPaise: number;
   totalRupees: number;
   etaMinutes: number;
+  deliveryAddress: string | null;
   withinBudget: boolean;
   requiresHighValueApproval: boolean;
   expiresAt: Date;
@@ -97,7 +98,7 @@ export interface OrderDto {
   }>;
 }
 
-const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set(["CONFIRMED", "PREPARING"]);
+const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set(["PLACED", "ACCEPTED", "PREPARING", "CONFIRMED"]);
 
 /** Computes deterministic simulated order status from elapsed time (never overrides CANCELLED). */
 function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date): OrderStatus {
@@ -106,7 +107,9 @@ function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date)
   if (elapsedMinutes >= 35) return "DELIVERED";
   if (elapsedMinutes >= 15) return "OUT_FOR_DELIVERY";
   if (elapsedMinutes >= 5) return "PREPARING";
-  return "CONFIRMED";
+  if (elapsedMinutes >= 2) return "ACCEPTED";
+  // Normalize orders from the legacy CONFIRMED status into the required lifecycle.
+  return status === "CONFIRMED" ? "PLACED" : status;
 }
 
 function safeTimingEqualHex(a: string, b: string): boolean {
@@ -326,6 +329,7 @@ export class OrderService {
         totalPaise: pricing.totalPaise,
         totalRupees: paiseToRupees(pricing.totalPaise),
         etaMinutes: eta.totalEtaMinutes,
+        deliveryAddress: auth.profile.address ?? null,
         withinBudget,
         requiresHighValueApproval: pricing.requiresHighValueApproval,
         expiresAt,
@@ -626,13 +630,13 @@ export class OrderService {
             restaurantId: cart.restaurant.id,
             confirmationId: confirmation.id,
             idempotencyKey,
-            status: "CONFIRMED",
+            status: "PLACED",
             subtotalPaise: pricing.subtotalPaise,
             deliveryFeePaise: pricing.deliveryFeePaise,
             taxPaise: pricing.taxPaise,
             totalPaise: pricing.totalPaise,
             etaMinutes: confirmation.etaMinutes,
-            deliveryAddress: input.deliveryAddress ?? null,
+            deliveryAddress: input.deliveryAddress ?? auth.profile.address ?? null,
             items: {
               create: cart.items.map((i) => ({
                 dishId: i.dish.id,
@@ -643,8 +647,8 @@ export class OrderService {
             },
             events: {
               create: {
-                status: "CONFIRMED",
-                note: "Order confirmed and sent to restaurant.",
+                status: "PLACED",
+                note: "Order placed and sent to restaurant for acceptance.",
               },
             },
           },

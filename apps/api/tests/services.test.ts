@@ -258,6 +258,19 @@ describe("Phase 2A Core Domain Services", () => {
     expect(eggMenu.dishes.find((d) => d.id === "D0004")!.safety.safe).toBe(false);
   });
 
+  it("filters restaurant discovery by minimum rating", async () => {
+    const f = buildFixture();
+    const user = await f.authService.createEvalUserAndToken({
+      diet: "nonveg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await f.authService.verifyBearerToken(user.token);
+    const result = await f.catalogService.searchRestaurants(auth, { minRating: 4.6 });
+    expect(result.restaurants.length).toBeGreaterThan(0);
+    expect(result.restaurants.every((restaurant) => restaurant.rating >= 4.6)).toBe(true);
+  });
+
   it("blocks Fish Fry conservatively when user has fish allergy or allergenInfoStatus is UNKNOWN", async () => {
     const f = buildFixture();
     const user = await f.authService.createEvalUserAndToken({
@@ -473,4 +486,35 @@ describe("Phase 2A Core Domain Services", () => {
       code: "ORDER_NOT_CANCELLABLE",
     });
   });
+  it("advances orders through PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED", async () => {
+    const f = buildFixture();
+    const user = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await f.authService.verifyBearerToken(user.token);
+
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await f.orderService.previewOrder(auth);
+    const placed = await f.orderService.placeOrder(auth, {
+      confirmationId: preview.confirmationId,
+      idempotencyKey: "full-lifecycle-test",
+    });
+
+    expect(placed.order.status).toBe("PLACED");
+
+    f.advanceMinutes(2);
+    expect((await f.orderService.trackOrder(auth, placed.order.id)).status).toBe("ACCEPTED");
+
+    f.advanceMinutes(3);
+    expect((await f.orderService.trackOrder(auth, placed.order.id)).status).toBe("PREPARING");
+
+    f.advanceMinutes(10);
+    expect((await f.orderService.trackOrder(auth, placed.order.id)).status).toBe("OUT_FOR_DELIVERY");
+
+    f.advanceMinutes(20);
+    expect((await f.orderService.trackOrder(auth, placed.order.id)).status).toBe("DELIVERED");
+  });
+
 });

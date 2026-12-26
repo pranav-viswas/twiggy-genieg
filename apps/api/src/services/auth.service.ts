@@ -3,11 +3,39 @@ import { evalTokenRequestSchema, rupeesToPaise, type SupportedCity } from "@twig
 import type { PrismaClient } from "@twiggy/db";
 import { DomainError } from "./errors.js";
 import { systemClock, type AuthContext, type ClockFn } from "./types.js";
+import {
+  loginAccountSchema,
+  registerAccountSchema,
+  type LoginAccountInput,
+  type RegisterAccountInput,
+} from "../schemas/auth.schemas.js";
 
 export interface AuthServiceOptions {
   clock?: ClockFn;
   defaultTokenTtlHours?: number;
 }
+
+const SCRYPT_COST = 16_384;
+const SCRYPT_BLOCK_SIZE = 8;
+const SCRYPT_PARALLELISM = 1;
+const PASSWORD_KEY_LENGTH = 64;
+const PASSWORD_SALT_LENGTH = 16;
+const SCRYPT_MAXMEM = 64 * 1024 * 1024;
+
+type AccountRecord = {
+  id: string;
+  name: string | null;
+  email: string | null;
+  profile: {
+    diet: AuthContext["profile"]["diet"];
+    allergens: string[];
+    city: string;
+    address: string | null;
+    budgetPaise: number | null;
+    lat: number | null;
+    lng: number | null;
+  } | null;
+};
 
 export function hashToken(rawToken: string): string {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
@@ -15,6 +43,74 @@ export function hashToken(rawToken: string): string {
 
 export function generateRawToken(): string {
   return crypto.randomBytes(32).toString("base64url");
+}
+
+async function derivePasswordKey(password: string, salt: Buffer, cost = SCRYPT_COST): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(
+      password,
+      salt,
+      PASSWORD_KEY_LENGTH,
+      {
+        N: cost,
+        r: SCRYPT_BLOCK_SIZE,
+        p: SCRYPT_PARALLELISM,
+        maxmem: SCRYPT_MAXMEM,
+      },
+      (error, key) => {
+        if (error) reject(error);
+        else resolve(key as Buffer);
+      },
+    );
+  });
+}
+
+/** Passwords are stored as versioned scrypt hashes; plaintext is never persisted. */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.randomBytes(PASSWORD_SALT_LENGTH);
+  const key = await derivePasswordKey(password, salt);
+  return [
+    "scrypt",
+    String(SCRYPT_COST),
+    String(SCRYPT_BLOCK_SIZE),
+    String(SCRYPT_PARALLELISM),
+    salt.toString("base64url"),
+    key.toString("base64url"),
+  ].join("$");
+}
+
+export async function verifyPassword(password: string, encodedHash: string): Promise<boolean> {
+  const [algorithm, costValue, blockValue, parallelValue, saltValue, keyValue, extra] =
+    encodedHash.split("$");
+  const cost = Number(costValue);
+  const blockSize = Number(blockValue);
+  const parallelism = Number(parallelValue);
+
+  if (
+    algorithm !== "scrypt" ||
+    extra !== undefined ||
+    !Number.isInteger(cost) ||
+    cost < 16_384 ||
+    cost > 65_536 ||
+    blockSize !== SCRYPT_BLOCK_SIZE ||
+    parallelism !== SCRYPT_PARALLELISM ||
+    !saltValue ||
+    !keyValue
+  ) {
+    // Keep the failed-login path computationally similar to a valid password check.
+    await derivePasswordKey(password, Buffer.alloc(PASSWORD_SALT_LENGTH));
+    return false;
+  }
+
+  const salt = Buffer.from(saltValue, "base64url");
+  const expected = Buffer.from(keyValue, "base64url");
+  if (salt.length !== PASSWORD_SALT_LENGTH || expected.length !== PASSWORD_KEY_LENGTH) {
+    await derivePasswordKey(password, Buffer.alloc(PASSWORD_SALT_LENGTH));
+    return false;
+  }
+
+  const actual = await derivePasswordKey(password, salt, cost);
+  return crypto.timingSafeEqual(actual, expected);
 }
 
 export function extractBearerToken(authorizationHeader: string | undefined): string {
@@ -42,6 +138,134 @@ export class AuthService {
   ) {
     this.clock = options.clock ?? systemClock;
     this.defaultTokenTtlHours = options.defaultTokenTtlHours ?? 24;
+  }
+
+  private createSessionExpiry(ttlHours?: number): Date {
+    const ttl = ttlHours ?? this.defaultTokenTtlHours;
+    return new Date(this.clock().getTime() + ttl * 60 * 60 * 1000);
+  }
+
+  private toAccountSession(
+    user: AccountRecord,
+    token: string,
+    expiresAt: Date,
+  ) {
+    if (!user.profile || !user.email) {
+      throw new DomainError("CONFLICT", "Account profile is incomplete.", 409);
+    }
+    return {
+      token,
+      expiresAt: expiresAt.toISOString(),
+      user: {
+        id: user.id,
+        name: user.name ?? "Twiggy Genie user",
+        email: user.email,
+      },
+      profile: {
+        diet: user.profile.diet,
+        allergens: user.profile.allergens,
+        city: user.profile.city as SupportedCity,
+        address: user.profile.address ?? "",
+        ...(user.profile.budgetPaise !== null
+          ? { budget: user.profile.budgetPaise / 100 }
+          : {}),
+      },
+    };
+  }
+
+  /**
+   * Creates a personal account, stored profile, empty user-scoped cart, and
+   * a hashed web Bearer token. Email is normalized and unique; passwords use scrypt.
+   */
+  async registerAccount(rawInput: unknown) {
+    const parsed = registerAccountSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw new DomainError("VALIDATION_ERROR", "Invalid account registration details.", 400, {
+        issues: parsed.error.issues,
+      });
+    }
+    const input: RegisterAccountInput = parsed.data;
+    const token = generateRawToken();
+    const tokenHash = hashToken(token);
+    const expiresAt = this.createSessionExpiry();
+    const passwordHash = await hashPassword(input.password);
+    const budgetPaise = input.budget !== undefined ? rupeesToPaise(input.budget) : null;
+
+    try {
+      const user = await this.db.$transaction((tx) =>
+        tx.user.create({
+          data: {
+            email: input.email,
+            name: input.name,
+            passwordHash,
+            isEval: false,
+            profile: {
+              create: {
+                diet: input.diet,
+                allergens: input.allergens,
+                city: input.city,
+                address: input.address,
+                budgetPaise,
+              },
+            },
+            cart: { create: { version: 1 } },
+            tokens: {
+              create: {
+                tokenHash,
+                label: "web",
+                expiresAt,
+              },
+            },
+          },
+          include: { profile: true },
+        }),
+      );
+      return this.toAccountSession(user, token, expiresAt);
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { code?: string }).code === "P2002"
+      ) {
+        throw new DomainError("CONFLICT", "An account with this email already exists.", 409);
+      }
+      throw error;
+    }
+  }
+
+  /** Verifies an email/password pair and issues a new independently revocable session token. */
+  async loginAccount(rawInput: unknown) {
+    const parsed = loginAccountSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw new DomainError("VALIDATION_ERROR", "Invalid email or password.", 400);
+    }
+    const input: LoginAccountInput = parsed.data;
+    const user = await this.db.user.findUnique({
+      where: { email: input.email },
+      include: { profile: true },
+    });
+
+    if (!user?.passwordHash || !user.profile || user.isEval) {
+      await derivePasswordKey(input.password, Buffer.alloc(PASSWORD_SALT_LENGTH));
+      throw new DomainError("UNAUTHORIZED", "Email or password is incorrect.", 401);
+    }
+    const valid = await verifyPassword(input.password, user.passwordHash);
+    if (!valid) {
+      throw new DomainError("UNAUTHORIZED", "Email or password is incorrect.", 401);
+    }
+
+    const token = generateRawToken();
+    const expiresAt = this.createSessionExpiry();
+    await this.db.authToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: hashToken(token),
+        label: "web",
+        expiresAt,
+      },
+    });
+    return this.toAccountSession(user, token, expiresAt);
   }
 
   /**
@@ -117,6 +341,7 @@ export class AuthService {
         diet: profile.diet,
         allergens: profile.allergens,
         city: profile.city as SupportedCity,
+        address: profile.address,
         budgetPaise: profile.budgetPaise,
         lat: profile.lat,
         lng: profile.lng,
@@ -170,6 +395,7 @@ export class AuthService {
         diet: profile.diet,
         allergens: profile.allergens,
         city: profile.city as SupportedCity,
+        address: profile.address,
         budgetPaise: profile.budgetPaise,
         lat: profile.lat,
         lng: profile.lng,

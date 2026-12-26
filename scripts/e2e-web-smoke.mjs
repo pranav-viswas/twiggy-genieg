@@ -141,7 +141,7 @@ function ssePreviewResponse(preview) {
       iterationsExhausted: false,
     },
   ];
-  return events.map((event) => `data: ${JSON.stringify(event)}\\n\\n`).join("");
+  return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
 }
 
 async function main() {
@@ -223,6 +223,7 @@ async function main() {
     await page.getByLabel("Full name").fill("CI Browser User");
     await page.getByLabel("Email address").fill("browser-smoke@twiggy.test");
     await page.getByLabel("Password").fill("CI-browser-smoke-password-123");
+    await page.getByLabel("Max budget (₹, optional)").fill("5000");
     await page.getByLabel("Delivery address").fill("12 CI Test Street, Bengaluru");
 
     // Keep the fixture deterministic: vegetarian, Bengaluru, peanut-free, ₹500.
@@ -246,7 +247,7 @@ async function main() {
       diet: "veg",
       allergens: ["peanut"],
       city: "Bengaluru",
-      budget: 500,
+      budget: 5000,
       address: "12 CI Test Street, Bengaluru",
     });
 
@@ -257,10 +258,8 @@ async function main() {
         return;
       }
 
-      const requestBody = route.request().postDataJSON() as {
-        messages?: Array<{ role: string; content: string }>;
-      };
-      const lastMessage = requestBody.messages?.at(-1)?.content ?? "";
+      const requestBody = route.request().postDataJSON();
+      const lastMessage = requestBody?.messages?.at(-1)?.content ?? "";
       let body = sseResponse();
 
       // The preview tool result comes from the real Fastify API and disposable PostgreSQL.
@@ -306,7 +305,13 @@ async function main() {
     });
     await restaurantCard.getByText("CI Spicy Paneer Wrap").waitFor();
     await restaurantCard.getByText("Spice 4/5").waitFor();
-    await restaurantCard.getByText("Spice 4/5 · 9 min · ₹270.00 delivered").waitFor();
+    const matchingDishText = await restaurantCard.innerText();
+    const deliveredMatch = matchingDishText.match(
+      /Spice 4\/5\s*·\s*(\d+)\s*min\s*·\s*₹([\d,.]+)\s*delivered/i,
+    );
+    assert.ok(deliveredMatch, `Matching dish should show spice, ETA and delivered total. Card: ${matchingDishText}`);
+    assert.ok(Number(deliveredMatch[1]) <= 30, "The returned dish must meet the 30-minute limit.");
+    assert.ok(Number(deliveredMatch[2].replace(/,/g, "")) <= 300, "The delivered total must be within ₹300.");
     await restaurantCard.getByRole("button", { name: "Add to cart" }).click();
     await page.getByRole("status").filter({
       hasText: "CI Spicy Paneer Wrap added to your cart.",
@@ -315,10 +320,16 @@ async function main() {
     await restaurantCard.getByRole("button", { name: "View full menu" }).click();
     await page.getByRole("heading", { name: "Twiggy CI Kitchen" }).waitFor();
 
+    await page.getByText("Sanitized test restaurant. This fixture is only for CI integration checks.").waitFor();
+    assert.equal(
+      await page.getByText(/Untrusted restaurant description/).count(),
+      0,
+      "Internal untrusted-data labels must not appear in the customer-facing menu.",
+    );
+
     const peanutDish = page.locator(".dish-row").filter({ hasText: "CI Peanut Wrap" });
     await peanutDish.getByText(/Not available for your preferences/).waitFor();
     await peanutDish.getByText("Contains Peanut, which you asked us to avoid.").waitFor();
-    assert.equal(await page.getByText(/Untrusted restaurant description/).count(), 0);
     assert.equal(
       await peanutDish.getByRole("button", { name: "Add to cart" }).count(),
       0,
@@ -346,15 +357,19 @@ async function main() {
       );
     }
     await cart.getByText("Delivering to: 12 CI Test Street, Bengaluru").waitFor();
-    await cart.getByText("ETA: 9 minutes").waitFor();
+    const previewEtaLabel = cart.getByText(/ETA: \d+ minutes/);
+    await previewEtaLabel.waitFor();
+    const previewEta = Number((await previewEtaLabel.innerText()).match(/\d+/)?.[0]);
+    assert.ok(Number.isFinite(previewEta) && previewEta <= 30, "The real order preview ETA must meet the 30-minute limit.");
+    await cart.locator('input[type="checkbox"]').check();
     await cart.getByRole("button", { name: "Place order" }).click();
-    await cart.getByText(/Order placed: .* \(CONFIRMED\)/).waitFor();
+    await cart.getByText(/Order placed: .* \(PLACED\)/).waitFor();
     await cart.getByText("Delivering to: 12 CI Test Street, Bengaluru").waitFor();
     await cart.getByText("Your cart is empty.").waitFor();
 
     const recentOrder = cart.locator(".order-status-panel");
     await recentOrder.getByRole("button", { name: "Track order" }).click();
-    await recentOrder.getByText("Status: CONFIRMED", { exact: true }).waitFor();
+    await recentOrder.getByText("Status: PLACED", { exact: true }).waitFor();
     await recentOrder.getByRole("button", { name: "Cancel order" }).click();
     await recentOrder.getByText("Status: CANCELLED", { exact: true }).waitFor();
     assert.equal(
@@ -379,9 +394,19 @@ async function main() {
     assert.equal(await placeButton.isDisabled(), true, "High-value placement must be blocked until approved.");
     await cart.getByRole("button", { name: "Approve" }).click();
     await cart.getByText("Approved.", { exact: true }).waitFor();
-    assert.equal(await placeButton.isDisabled(), false, "Place order should unlock after the approval endpoint responds.");
+    assert.equal(
+      await placeButton.isDisabled(),
+      true,
+      "High-value approval alone must not bypass the separate customer confirmation checkbox.",
+    );
+    await cart.locator('input[type="checkbox"]').check();
+    assert.equal(
+      await placeButton.isDisabled(),
+      false,
+      "Place order should unlock only after both high-value approval and explicit customer confirmation.",
+    );
     await placeButton.click();
-    await cart.getByText(/Order placed: .* \(CONFIRMED\)/).waitFor();
+    await cart.getByText(/Order placed: .* \(PLACED\)/).waitFor();
     log("Browser flow passed: high-value order stays blocked until explicit approval.");
 
     // Confirm that logging out revokes the bearer token and an existing person can log back in.

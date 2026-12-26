@@ -4,12 +4,14 @@ export interface UserProfilePrefs {
   diet: UserDiet;
   allergens: string[];
   city: SupportedCity;
+  address?: string;
   budget?: number;
 }
 
 export interface StoredSession {
   token: string;
   profile: UserProfilePrefs;
+  account?: { id: string; name: string; email: string };
   createdAt: string;
 }
 

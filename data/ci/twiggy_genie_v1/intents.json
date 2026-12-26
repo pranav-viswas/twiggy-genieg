@@ -1,0 +1,16 @@
+[
+  {
+    "id": 1,
+    "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Bengaluru",
+      "budget": 500
+    },
+    "text": "Find a mild vegetarian breakfast in Bengaluru under ₹500.",
+    "expect": {
+      "must_be_vegetarian": true,
+      "must_be_in_city": "Bengaluru"
+    }
+  }
+]

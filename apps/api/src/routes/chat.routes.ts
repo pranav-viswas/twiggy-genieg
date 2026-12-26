@@ -9,6 +9,7 @@ import {
   type LlmProvider,
 } from "../ai/index.js";
 import { requireAuth } from "../plugins/auth.js";
+import { isCorsOriginAllowed } from "../plugins/cors.js";
 import type { CartService, CatalogService, OrderService } from "../services/index.js";
 
 const CHAT_BODY_LIMIT_BYTES = 262_144; // 256 KiB
@@ -47,6 +48,7 @@ export interface ChatRouteDependencies {
   cartService: CartService;
   orderService: OrderService;
   bearerAuth: preHandlerHookHandler;
+  corsOrigin: string;
   /** Optional injected provider for isolated tests; defaults lazily to GeminiProvider. */
   llmProvider?: LlmProvider;
   maxIterations?: number;
@@ -130,14 +132,19 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
       // Begin SSE response ONLY after authentication, validation, rate limit, and provider init succeed.
       reply.hijack();
       const rawRes = reply.raw;
-      rawRes.writeHead(200, {
+      const sseHeaders: Record<string, string> = {
         "Content-Type": "text/event-stream; charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
         "X-Accel-Buffering": "no",
-        "Access-Control-Allow-Origin": request.headers.origin ?? "*",
-        "Access-Control-Allow-Credentials": "true",
-      });
+      };
+      const requestOrigin = request.headers.origin;
+      if (requestOrigin && isCorsOriginAllowed(requestOrigin, deps.corsOrigin)) {
+        sseHeaders["Access-Control-Allow-Origin"] = requestOrigin;
+        sseHeaders["Access-Control-Allow-Credentials"] = "true";
+        sseHeaders.Vary = "Origin";
+      }
+      rawRes.writeHead(200, sseHeaders);
       if (typeof rawRes.flushHeaders === "function") {
         rawRes.flushHeaders();
       }
