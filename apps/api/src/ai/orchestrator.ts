@@ -305,6 +305,17 @@ export class AgentOrchestrator {
         }
 
         try {
+          if (
+            call.name === "place_order" &&
+            !input.approvedConfirmationTokens?.[String((parsed.data as { confirmationId?: unknown }).confirmationId ?? "")]
+          ) {
+            throw new DomainError(
+              "EXPLICIT_CONFIRMATION_REQUIRED",
+              "Order placement must be confirmed through the checkout confirmation action. The AI assistant cannot place an order from chat alone.",
+              403,
+            );
+          }
+
           const data = await tool.execute(auth, parsed.data, {
             catalogService: this.catalogService,
             cartService: this.cartService,
@@ -538,6 +549,17 @@ export class AgentOrchestrator {
         }
 
         try {
+          if (
+            call.name === "place_order" &&
+            !input.approvedConfirmationTokens?.[String((parsed.data as { confirmationId?: unknown }).confirmationId ?? "")]
+          ) {
+            throw new DomainError(
+              "EXPLICIT_CONFIRMATION_REQUIRED",
+              "Order placement must be confirmed through the checkout confirmation action. The AI assistant cannot place an order from chat alone.",
+              403,
+            );
+          }
+
           const data = await tool.execute(auth, parsed.data, {
             catalogService: this.catalogService,
             cartService: this.cartService,
