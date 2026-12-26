@@ -6,6 +6,7 @@ import {
   type ChatStreamEvent,
   type ConversationMessage,
   type LlmProvider,
+  type LlmTokenUsage,
   type ToolCallRequest,
 } from "./types.js";
 
@@ -210,6 +211,15 @@ export class AgentOrchestrator {
     ];
     const trace: ToolTraceEntry[] = [];
     const toolDeclarations = [...this.registry.values()].map((t) => t.declaration);
+    const cumulativeUsage: LlmTokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    let hasUsage = false;
+    const addUsage = (usage: LlmTokenUsage | undefined) => {
+      if (!usage) return;
+      cumulativeUsage.promptTokens += usage.promptTokens;
+      cumulativeUsage.completionTokens += usage.completionTokens;
+      cumulativeUsage.totalTokens += usage.totalTokens;
+      hasUsage = true;
+    };
 
     for (let iteration = 1; iteration <= this.maxIterations; iteration++) {
       let modelOutput;
@@ -236,6 +246,7 @@ export class AgentOrchestrator {
           messages,
           iterations: iteration,
           iterationsExhausted: false,
+          ...(hasUsage ? { usage: { ...cumulativeUsage } } : {}),
         };
       }
 
@@ -382,6 +393,7 @@ export class AgentOrchestrator {
       messages,
       iterations: this.maxIterations,
       iterationsExhausted: true,
+      ...(hasUsage ? { usage: { ...cumulativeUsage } } : {}),
     };
   }
 
@@ -438,6 +450,8 @@ export class AgentOrchestrator {
               yield { type: "text_delta", delta: chunk.delta };
             } else if (chunk.type === "tool_call") {
               toolCalls.push(chunk.toolCall);
+            } else if (chunk.type === "done") {
+              addUsage(chunk.usage);
             }
           }
         } else {
@@ -454,6 +468,7 @@ export class AgentOrchestrator {
             yield { type: "text_delta", delta: modelOutput.text };
           }
           toolCalls.push(...modelOutput.toolCalls);
+          addUsage(modelOutput.usage);
         }
       } catch (err) {
         if (signal?.aborted) return;
