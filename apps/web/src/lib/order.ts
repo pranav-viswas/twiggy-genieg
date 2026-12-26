@@ -93,10 +93,11 @@ export async function placeOrder(
   highValueApprovalToken?: string,
   deliveryAddress?: string,
 ): Promise<OrderDto> {
-  return request<OrderDto>("/api/orders", token, {
+  const response = await request<{ order: OrderDto; replayed: boolean }>("/api/orders", token, {
     method: "POST",
     body: JSON.stringify({ confirmationId, idempotencyKey, highValueApprovalToken, deliveryAddress }),
   });
+  return response.order;
 }
 
 export async function trackOrder(token: string, id: string): Promise<OrderDto> {
