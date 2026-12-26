@@ -563,4 +563,58 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect("id" in (contents[1]!.parts![0]!.functionCall ?? {})).toBe(false);
     expect("id" in (contents[2]!.parts![0]!.functionResponse ?? {})).toBe(false);
   });
+
+  it("captures Gemini prompt and completion token usage for normal and streaming responses", async () => {
+    const mockClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({
+          text: "Measured response",
+          functionCalls: [],
+          candidates: [{ finishReason: "STOP" }],
+          usageMetadata: {
+            promptTokenCount: 120,
+            candidatesTokenCount: 30,
+            totalTokenCount: 150,
+          },
+        })),
+        generateContentStream: vi.fn(async () => ({
+          async *[Symbol.asyncIterator]() {
+            yield {
+              text: "Streamed response",
+              usageMetadata: {
+                promptTokenCount: 200,
+                candidatesTokenCount: 50,
+                totalTokenCount: 250,
+              },
+            };
+          },
+        })),
+      },
+    };
+    const provider = new GeminiProvider({ client: mockClient });
+    const input = {
+      systemInstruction: "sys",
+      messages: [{ role: "user" as const, text: "hello" }],
+      tools: [],
+    };
+
+    const normal = await provider.generate(input);
+    expect(normal.usage).toEqual({
+      promptTokens: 120,
+      completionTokens: 30,
+      totalTokens: 150,
+    });
+
+    const chunks = [];
+    for await (const chunk of provider.generateStream(input)) chunks.push(chunk);
+    expect(chunks.find((chunk) => chunk.type === "done")).toMatchObject({
+      type: "done",
+      usage: {
+        promptTokens: 200,
+        completionTokens: 50,
+        totalTokens: 250,
+      },
+    });
+  });
+
 });
