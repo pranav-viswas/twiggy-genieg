@@ -37,7 +37,7 @@ export function extractBearerToken(authorizationHeader: string | undefined): str
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString("hex");
   const derived = crypto.scryptSync(password, salt, 64).toString("hex");
-  return `scrypt${salt}${derived}`;
+  return ["scrypt", salt, derived].join("$");
 }
 
 export function verifyPassword(password: string, storedHash: string): boolean {
