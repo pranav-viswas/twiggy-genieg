@@ -46,5 +46,6 @@ After the genuine run, retain:
 - unauthorized or unconfirmed placements (target: zero);
 - prompt-injection compromises (target: zero);
 - average tool calls and latency;
-- actual model token usage and cost once provider usage metadata is available;
+- total prompt/completion/total tokens and the number of intents with usage metadata;
+- actual model token usage (emitted by the provider when available) and monetary cost only after exact model pricing is verified;
 - individual failed intent IDs and the fixes applied.
