@@ -652,4 +652,26 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     });
   });
 
+
+  it("times out when a Gemini stream never yields its first chunk", async () => {
+    const neverClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused", functionCalls: [] })),
+        generateContentStream: vi.fn(
+          () => new Promise<AsyncIterable<{ text?: string }>>(() => undefined),
+        ),
+      },
+    };
+    const provider = new GeminiProvider({ client: neverClient, defaultTimeoutMs: 25 });
+    await expect(async () => {
+      for await (const _chunk of provider.generateStream({
+        systemInstruction: "sys",
+        messages: [{ role: "user", text: "hello" }],
+        tools: [],
+      })) {
+        // No first chunk should ever arrive.
+      }
+    }).rejects.toMatchObject({ code: "TIMEOUT" });
+  });
+
 });
