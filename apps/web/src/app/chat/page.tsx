@@ -339,7 +339,7 @@ export default function ChatWorkspacePage() {
                   </div>
                 </div>
               </div>
-              <span className="badge badge-neutral">Phase 4C · Discovery</span>
+              <span className="badge badge-neutral">Live ordering workspace</span>
             </div>
 
             <div className="chat-messages" ref={scrollRef}>
