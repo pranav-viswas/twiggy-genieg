@@ -9,6 +9,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
+import { log } from "node:console";
 
 const datasetDir = path.resolve(
   process.argv[2] ?? process.env.DATASET_DIR ?? "data/extracted/twiggy_genie_v1",
@@ -161,4 +163,4 @@ const report = {
   },
 };
 
-console.log(JSON.stringify(report, null, 2));
+log(JSON.stringify(report, null, 2));
