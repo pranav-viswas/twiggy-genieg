@@ -42,8 +42,6 @@ export function registerTrackingRoutes(
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
         "X-Accel-Buffering": "no",
-        "Access-Control-Allow-Origin": request.headers.origin ?? "*",
-        "Access-Control-Allow-Credentials": "true",
       });
       raw.flushHeaders?.();
 
