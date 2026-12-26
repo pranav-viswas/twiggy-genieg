@@ -10,11 +10,13 @@ export function CartPanel({
   onUnauthorized,
   refreshKey = 0,
   defaultDeliveryAddress = "",
+  onOrderUpdate,
 }: {
   token: string;
   onUnauthorized: () => void;
   refreshKey?: number;
   defaultDeliveryAddress?: string;
+  onOrderUpdate?: (order: orderApi.OrderDto) => void;
 }) {
   const [cart, setCart] = useState<cartApi.CartViewDto | null>(null);
   const [loading, setLoading] = useState(false);
@@ -31,6 +33,7 @@ export function CartPanel({
   const [tracking, setTracking] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const unauthorizedRef = useRef(false);
+  const trackingAbortRef = useRef<AbortController | null>(null);
 
   const handleAuthError = useCallback(
     (err: unknown) => {
@@ -157,6 +160,7 @@ export function CartPanel({
         deliveryAddress.trim() || undefined,
       );
       setPlacedOrder(order);
+      onOrderUpdate?.(order);
       setSuccess(`Order placed successfully: ${order.id}`);
       setPreview(null);
       setApprovalToken(null);
@@ -173,16 +177,29 @@ export function CartPanel({
   };
 
   const handleTrack = async () => {
-    if (!placedOrder) return;
+    if (!placedOrder || tracking) return;
+    trackingAbortRef.current?.abort();
+    const controller = new AbortController();
+    trackingAbortRef.current = controller;
     setTracking(true);
     setError(null);
     try {
-      setPlacedOrder(await orderApi.trackOrder(token, placedOrder.id));
+      await orderApi.streamOrderTracking(
+        token,
+        placedOrder.id,
+        (updatedOrder) => {
+          setPlacedOrder(updatedOrder);
+          onOrderUpdate?.(updatedOrder);
+        },
+        controller.signal,
+      );
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       if (!handleAuthError(err)) {
         setError(err instanceof Error ? err.message : "Could not track this order.");
       }
     } finally {
+      if (trackingAbortRef.current === controller) trackingAbortRef.current = null;
       setTracking(false);
     }
   };
@@ -192,7 +209,10 @@ export function CartPanel({
     setCancelling(true);
     setError(null);
     try {
-      setPlacedOrder(await orderApi.cancelOrder(token, placedOrder.id, "Cancelled by customer"));
+      const updatedOrder = await orderApi.cancelOrder(token, placedOrder.id, "Cancelled by customer");
+      setPlacedOrder(updatedOrder);
+      onOrderUpdate?.(updatedOrder);
+      trackingAbortRef.current?.abort();
       setSuccess(`Order ${placedOrder.id} cancellation request completed.`);
     } catch (err) {
       if (!handleAuthError(err)) {
@@ -215,7 +235,7 @@ export function CartPanel({
   }
 
   const empty = cart.items.length === 0;
-  const canCancel = placedOrder?.status === "CONFIRMED" || placedOrder?.status === "PREPARING";
+  const canCancel = ["PLACED", "ACCEPTED", "CONFIRMED", "PREPARING"].includes(placedOrder?.status ?? "");
   const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
 
   return (
@@ -323,7 +343,7 @@ export function CartPanel({
           <div><strong>Status:</strong> {placedOrder.status}</div>
           <div><strong>Amount:</strong> {money(placedOrder.totalPaise)}</div>
           <div><strong>Estimated delivery:</strong> {placedOrder.etaMinutes} min</div>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleTrack()} disabled={tracking}>{tracking ? "Checking…" : "Refresh order status"}</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleTrack()} disabled={tracking || placedOrder.status === "DELIVERED" || placedOrder.status === "CANCELLED"}>{tracking ? "Live tracking…" : "Track live updates"}</button>
           {canCancel ? <button type="button" className="btn btn-danger-outline btn-sm" onClick={() => void handleCancel()} disabled={cancelling}>{cancelling ? "Cancelling…" : "Cancel order"}</button> : null}
           {placedOrder.events.length > 0 ? (
             <ol style={{ margin: 0, paddingLeft: "1.2rem", fontSize: "0.82rem" }}>
