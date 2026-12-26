@@ -36,6 +36,7 @@ export interface OrderPreviewDto {
   totalPaise: number;
   totalRupees: number;
   etaMinutes: number;
+  deliveryAddress: string | null;
   withinBudget: boolean;
   requiresHighValueApproval: boolean;
   expiresAt: string;
