@@ -27,6 +27,8 @@ enum AllergenInfoStatus {
 }
 
 enum OrderStatus {
+  PLACED
+  ACCEPTED
   CONFIRMED
   PREPARING
   OUT_FOR_DELIVERY
