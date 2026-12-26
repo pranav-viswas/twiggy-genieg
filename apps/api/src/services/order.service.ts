@@ -713,7 +713,7 @@ export class OrderService {
    */
   async getPreferenceMemory(auth: AuthContext): Promise<{
     ordersConsidered: number;
-    favoriteDishes: Array<{ name: string; quantity: number; orderCount: number; lastOrderedAt: Date }>;
+    favoriteDishes: Array<{ name: string; restaurantName: string; quantity: number; orderCount: number; lastOrderedAt: Date }>;
   }> {
     const orders = await this.db.order.findMany({
       where: { userId: auth.userId, status: { not: "CANCELLED" } },
