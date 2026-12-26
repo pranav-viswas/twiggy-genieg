@@ -31,7 +31,8 @@ export const menuQuerySchema = z.object({
 
 export const addToCartBodySchema = z.object({
   dishId: z.string().trim().min(1).max(64),
-  quantity: z.number().int().min(1).max(50),
+  quantity: z.number().int().min(0).max(50),
+  quantityMode: z.enum(["ADD", "SET"]).optional(),
   replaceCart: z.boolean().optional(),
 });
 
