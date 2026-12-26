@@ -97,16 +97,46 @@ export interface OrderDto {
   }>;
 }
 
-const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set(["CONFIRMED", "PREPARING"]);
+const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set([
+  "PLACED",
+  "ACCEPTED",
+  "CONFIRMED", // retained for pre-lifecycle legacy orders
+  "PREPARING",
+]);
 
-/** Computes deterministic simulated order status from elapsed time (never overrides CANCELLED). */
+const ORDER_LIFECYCLE = [
+  { status: "PLACED" as OrderStatus, afterMinutes: 0, note: "Order placed successfully." },
+  { status: "ACCEPTED" as OrderStatus, afterMinutes: 2, note: "Restaurant accepted the order." },
+  { status: "PREPARING" as OrderStatus, afterMinutes: 5, note: "Restaurant started preparing the order." },
+  { status: "OUT_FOR_DELIVERY" as OrderStatus, afterMinutes: 15, note: "Order handed to the delivery partner." },
+  { status: "DELIVERED" as OrderStatus, afterMinutes: 35, note: "Order delivered successfully." },
+] as const;
+
+/** Computes the deterministic lifecycle state from elapsed time; CANCELLED is terminal. */
 function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date): OrderStatus {
   if (status === "CANCELLED" || status === "DELIVERED") return status;
-  const elapsedMinutes = Math.floor((now.getTime() - createdAt.getTime()) / 60_000);
+  const elapsedMinutes = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 60_000));
   if (elapsedMinutes >= 35) return "DELIVERED";
   if (elapsedMinutes >= 15) return "OUT_FOR_DELIVERY";
   if (elapsedMinutes >= 5) return "PREPARING";
-  return "CONFIRMED";
+  if (elapsedMinutes >= 2) return "ACCEPTED";
+  return "PLACED";
+}
+
+function pendingLifecycleEvents(
+  createdAt: Date,
+  now: Date,
+  existingEvents: Array<{ status: OrderStatus }>,
+): Array<{ status: OrderStatus; note: string; createdAt: Date }> {
+  const elapsedMinutes = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 60_000));
+  const existing = new Set(existingEvents.map((event) => event.status));
+  return ORDER_LIFECYCLE
+    .filter((step) => step.afterMinutes <= elapsedMinutes && !existing.has(step.status))
+    .map((step) => ({
+      status: step.status,
+      note: step.note,
+      createdAt: new Date(createdAt.getTime() + step.afterMinutes * 60_000),
+    }));
 }
 
 function safeTimingEqualHex(a: string, b: string): boolean {
@@ -626,7 +656,7 @@ export class OrderService {
             restaurantId: cart.restaurant.id,
             confirmationId: confirmation.id,
             idempotencyKey,
-            status: "CONFIRMED",
+            status: "PLACED",
             subtotalPaise: pricing.subtotalPaise,
             deliveryFeePaise: pricing.deliveryFeePaise,
             taxPaise: pricing.taxPaise,
@@ -644,7 +674,7 @@ export class OrderService {
             events: {
               create: {
                 status: "CONFIRMED",
-                note: "Order confirmed and sent to restaurant.",
+                note: "Order placed successfully.",
               },
             },
           },
@@ -688,18 +718,15 @@ export class OrderService {
       throw new DomainError("NOT_FOUND", `Order "${orderId}" was not found.`, 404);
     }
 
-    const simulated = computeSimulatedStatus(order.status, order.createdAt, this.clock());
-    if (simulated !== order.status) {
+    const now = this.clock();
+    const simulated = computeSimulatedStatus(order.status, order.createdAt, now);
+    const missingEvents = pendingLifecycleEvents(order.createdAt, now, order.events);
+    if (simulated !== order.status || missingEvents.length > 0) {
       const updated = await this.db.order.update({
         where: { id: order.id },
         data: {
           status: simulated,
-          events: {
-            create: {
-              status: simulated,
-              note: `Simulated order status transitioned to ${simulated}.`,
-            },
-          },
+          ...(missingEvents.length > 0 ? { events: { create: missingEvents } } : {}),
         },
         include: { items: true, events: { orderBy: { createdAt: "asc" } } },
       });
