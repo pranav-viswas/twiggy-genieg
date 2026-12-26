@@ -34,7 +34,7 @@ describe("order API client", () => {
     );
 
     expect(result.id).toBe("ORD-TEST-1");
-    expect(result.status).toBe("CONFIRMED");
+    expect(result.status).toBe("PLACED");
     expect(result.totalPaise).toBe(27_000);
     expect(fetchMock).toHaveBeenCalledOnce();
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
