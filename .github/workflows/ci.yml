@@ -74,7 +74,7 @@ jobs:
         run: pnpm db:migrate:deploy
 
       - name: Audit CI dataset integrity
-        run: node scripts/audit-dataset.mjs "$DATASET_DIR"
+        run: node scripts/audit-dataset.mjs "$DATASET_DIR" --strict
 
       - name: Lint
         run: pnpm lint
