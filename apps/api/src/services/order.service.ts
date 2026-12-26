@@ -357,6 +357,7 @@ export class OrderService {
         totalRupees: paiseToRupees(pricing.totalPaise),
         etaMinutes: eta.totalEtaMinutes,
         withinBudget,
+        deliveryAddress: auth.profile.address ?? null,
         requiresHighValueApproval: pricing.requiresHighValueApproval,
         expiresAt,
       };
@@ -662,7 +663,7 @@ export class OrderService {
             taxPaise: pricing.taxPaise,
             totalPaise: pricing.totalPaise,
             etaMinutes: confirmation.etaMinutes,
-            deliveryAddress: input.deliveryAddress ?? null,
+            deliveryAddress: input.deliveryAddress?.trim() || auth.profile.address?.trim() || null,
             items: {
               create: cart.items.map((i) => ({
                 dishId: i.dish.id,
@@ -673,7 +674,7 @@ export class OrderService {
             },
             events: {
               create: {
-                status: "CONFIRMED",
+                status: "PLACED",
                 note: "Order placed successfully.",
               },
             },
