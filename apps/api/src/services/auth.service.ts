@@ -316,6 +316,7 @@ export class AuthService {
         allergens: profile.allergens,
         city: profile.city as SupportedCity,
         budgetPaise: profile.budgetPaise,
+        address: profile.deliveryAddress,
         lat: profile.lat,
         lng: profile.lng,
       },
