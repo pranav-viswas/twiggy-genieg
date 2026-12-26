@@ -59,12 +59,12 @@ export default function ChatWorkspacePage() {
   const [loadingMenu, setLoadingMenu] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
 
-  const runRestaurantSearch = useCallback(async (token: string, query?: string) => {
+  const runRestaurantSearch = useCallback(async (token: string, filters?: { query?: string; minSpiceLevel?: number; maxBudgetRupees?: number; maxEtaMinutes?: number }) => {
     setLoadingList(true);
     setListError(null);
     setExactMissMessage(null);
     try {
-      const res = await searchRestaurants(token, query ? { query } : undefined);
+      const res = await searchRestaurants(token, filters);
       setRestaurants(res.restaurants);
       if (res.exactMatchRequested && res.exactMatchFound === false && res.message) {
         setExactMissMessage(res.message);
@@ -203,14 +203,15 @@ export default function ChatWorkspacePage() {
 
                 case "tool_result": {
                   if (event.toolName === "search_restaurants") {
-                    const q =
-                      typeof m.traces?.find((t) => t.toolCallId === event.toolCallId)?.args
-                        .query === "string"
-                        ? String(
-                            m.traces?.find((t) => t.toolCallId === event.toolCallId)?.args.query,
-                          )
-                        : undefined;
-                    void runRestaurantSearch(session.token, q);
+                    const args = m.traces?.find((t) => t.toolCallId === event.toolCallId)?.args ?? {};
+                    void runRestaurantSearch(session.token, {
+                      ...(typeof args.query === "string" ? { query: args.query } : {}),
+                      ...(typeof args.minSpiceLevel === "number" ? { minSpiceLevel: args.minSpiceLevel } : {}),
+                      ...(typeof args.maxBudgetRupees === "number" ? { maxBudgetRupees: args.maxBudgetRupees } : {}),
+                      ...(typeof args.maxEtaMinutes === "number" ? { maxEtaMinutes: args.maxEtaMinutes } : {}),
+                    });
+                  } else if (event.toolName === "add_to_cart" || event.toolName === "view_cart") {
+                    setCartRefreshKey((value) => value + 1);
                   } else if (event.toolName === "get_menu") {
                     const rid = event.summary.restaurantId;
                     if (typeof rid === "string") {
@@ -479,7 +480,7 @@ export default function ChatWorkspacePage() {
             selectedMenu={selectedMenu}
             loadingMenu={loadingMenu}
             menuError={menuError}
-            onSearch={(q) => void runRestaurantSearch(session.token, q || undefined)}
+            onSearch={(q) => void runRestaurantSearch(session.token, q ? { query: q } : undefined)}
             onSelectRestaurant={(id) => void handleOpenMenu(id)}
             onCloseMenu={() => {
               setSelectedMenu(null);
