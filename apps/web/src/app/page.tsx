@@ -155,7 +155,7 @@ export default function LandingPage() {
                 }}
               >
                 <span>Streaming SSE · Gemini</span>
-                <span>Checkout UI arrives in Phase 4D</span>
+                <span>Live cart · Secure checkout</span>
               </div>
             </div>
           </div>
@@ -232,8 +232,8 @@ export default function LandingPage() {
             gap: "0.75rem",
           }}
         >
-          <span>Twiggy Genie · Phase 4C Discovery &amp; Streaming Chat UI</span>
-          <span>Cart checkout &amp; order confirmation UI ship in Phase 4D.</span>
+          <span>Twiggy Genie · AI-powered food ordering</span>
+          <span>Discovery · Menu · Cart · Order tracking</span>
         </div>
       </footer>
     </>
