@@ -719,14 +719,21 @@ export class OrderService {
       where: { userId: auth.userId, status: { not: "CANCELLED" } },
       orderBy: { createdAt: "desc" },
       take: 20,
-      include: { items: true },
+      include: { items: true, restaurant: true },
     });
-    const favorites = new Map<string, { name: string; quantity: number; orderCount: number; lastOrderedAt: Date }>();
+    const favorites = new Map<string, {
+      name: string;
+      restaurantName: string;
+      quantity: number;
+      orderCount: number;
+      lastOrderedAt: Date;
+    }>();
     for (const order of orders) {
+      const restaurantName = String(order.restaurant?.name ?? "Unknown restaurant").slice(0, 100);
       for (const item of order.items) {
         const name = String(item.dishNameSnapshot ?? "").replace(/[\\u0000-\\u001f]/g, " ").trim().slice(0, 100);
         if (!name) continue;
-        const key = name.toLowerCase();
+        const key = `${order.restaurantId}:${name.toLowerCase()}`;
         const existing = favorites.get(key);
         if (existing) {
           existing.quantity += item.quantity;
@@ -734,6 +741,7 @@ export class OrderService {
         } else {
           favorites.set(key, {
             name,
+            restaurantName,
             quantity: item.quantity,
             orderCount: 1,
             lastOrderedAt: order.createdAt,
