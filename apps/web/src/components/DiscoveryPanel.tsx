@@ -321,7 +321,7 @@ export function DiscoveryPanel({
             </div>
           ))}
         </div>
-      ) : null}}
+      ) : null}
     </aside>
   );
 }
