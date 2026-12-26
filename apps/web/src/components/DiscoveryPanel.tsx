@@ -10,15 +10,20 @@ import {
   Search,
   ShieldAlert,
   Star,
+  ShoppingCart,
+  Loader2,
 } from "lucide-react";
 import {
   formatRupeesFromPaise,
   type RestaurantMenuResponse,
   type RestaurantSearchItem,
 } from "@/lib/api";
+import * as cartApi from "@/lib/cart";
 
 interface DiscoveryPanelProps {
   city: string;
+  token: string;
+  onCartChanged: () => void;
   restaurants: RestaurantSearchItem[];
   exactMissMessage: string | null;
   loadingList: boolean;
@@ -46,6 +51,8 @@ function renderSpiceLabel(level: number): string {
 
 export function DiscoveryPanel({
   city,
+  token,
+  onCartChanged,
   restaurants,
   exactMissMessage,
   loadingList,
@@ -58,6 +65,24 @@ export function DiscoveryPanel({
   onCloseMenu,
 }: DiscoveryPanelProps) {
   const [searchText, setSearchText] = useState("");
+  const [addingDishId, setAddingDishId] = useState<string | null>(null);
+  const [cartError, setCartError] = useState<string | null>(null);
+  const [addedDishId, setAddedDishId] = useState<string | null>(null);
+
+  const handleAddToCart = async (dishId: string) => {
+    setAddingDishId(dishId);
+    setCartError(null);
+    setAddedDishId(null);
+    try {
+      await cartApi.addToCart(token, dishId, 1);
+      setAddedDishId(dishId);
+      onCartChanged();
+    } catch (err) {
+      setCartError(err instanceof Error ? err.message : "Could not add this dish to your cart.");
+    } finally {
+      setAddingDishId(null);
+    }
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -119,6 +144,7 @@ export function DiscoveryPanel({
               </div>
             </div>
 
+            {cartError ? <div className="alert alert-error" role="alert">{cartError}</div> : null}
             <div>
               {selectedMenu.dishes.map((dish) => (
                 <div key={dish.id} className="dish-row">
@@ -158,13 +184,24 @@ export function DiscoveryPanel({
                       Blocked for your profile: {dish.safety.reasons.join(" ")}
                     </div>
                   ) : null}
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.55rem" }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void handleAddToCart(dish.id)}
+                      disabled={!dish.safety.safe || !dish.isAvailable || !selectedMenu.restaurant.isOpen || addingDishId !== null}
+                    >
+                      {addingDishId === dish.id ? <Loader2 size={14} className="spin" /> : <ShoppingCart size={14} />}
+                      {addingDishId === dish.id ? "Adding…" : addedDishId === dish.id ? "Add another" : "Add to cart"}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
 
-            <div className="alert alert-info" style={{ fontSize: "0.78rem" }}>
-              Cart actions, order preview, and explicit confirmation UI ship in Phase 4D.
-            </div>
+            <p style={{ fontSize: "0.78rem", color: "var(--charcoal-500)" }}>
+              Add safe, available dishes to your cart. Review quantities and confirm your order in the cart below.
+            </p>
           </>
         ) : null}
       </aside>
