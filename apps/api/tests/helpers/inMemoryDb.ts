@@ -231,6 +231,9 @@ export function createInMemoryDb(seed?: {
     if (include?.items) {
       result.items = [...orderItems.values()].filter((i) => i.orderId === order.id);
     }
+    if (include?.restaurant) {
+      result.restaurant = restaurants.get(order.restaurantId) ?? null;
+    }
     if (include?.events) {
       result.events = [...orderEvents.values()]
         .filter((e) => e.orderId === order.id)
