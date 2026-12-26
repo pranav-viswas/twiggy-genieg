@@ -526,7 +526,7 @@ export function createInMemoryDb(seed?: {
           restaurantId: args.data.restaurantId as string,
           confirmationId,
           idempotencyKey,
-          status: (args.data.status as OrderRow["status"]) ?? "CONFIRMED",
+          status: (args.data.status as OrderRow["status"]) ?? "PLACED",
           subtotalPaise: args.data.subtotalPaise as number,
           deliveryFeePaise: args.data.deliveryFeePaise as number,
           taxPaise: (args.data.taxPaise as number) ?? 0,
