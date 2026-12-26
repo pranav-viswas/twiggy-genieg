@@ -569,7 +569,7 @@ describe("M1 customer account endpoints", () => {
       url: "/api/cart",
       headers: { authorization: `Bearer ${loggedIn.token}` },
     });
-    expect(cart.statusCode).toBe(200);
+    expect(cart.statusCode, cart.body).toBe(200);
 
     const logout = await s.app.inject({
       method: "POST",
