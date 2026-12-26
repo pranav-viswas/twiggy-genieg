@@ -535,6 +535,24 @@ export function createInMemoryDb(seed?: {
         if (!found || found.userId !== args.where.userId) return null;
         return attachOrder(found, args.include);
       },
+      async findMany(args: {
+        where?: { userId?: string; status?: { not?: OrderRow["status"] } };
+        orderBy?: { createdAt?: "asc" | "desc" };
+        take?: number;
+        include?: Record<string, unknown>;
+      }) {
+        let rows = [...orders.values()].filter((order) =>
+          (!args.where?.userId || order.userId === args.where.userId) &&
+          (!args.where?.status?.not || order.status !== args.where.status.not),
+        );
+        rows.sort((a, b) =>
+          args.orderBy?.createdAt === "asc"
+            ? a.createdAt.getTime() - b.createdAt.getTime()
+            : b.createdAt.getTime() - a.createdAt.getTime(),
+        );
+        if (args.take !== undefined) rows = rows.slice(0, args.take);
+        return rows.map((order) => attachOrder(order, args.include));
+      },
       async create(args: {
         data: Record<string, unknown>;
         include?: Record<string, unknown>;
