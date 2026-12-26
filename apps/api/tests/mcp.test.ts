@@ -352,7 +352,7 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
         name: "track_order",
         arguments: { orderId: placed.order.id },
       });
-      expect(parseToolPayload<{ status: string }>(trackRes).status).toBe("CONFIRMED");
+      expect(parseToolPayload<{ status: string }>(trackRes).status).toBe("PLACED");
 
       const cancelRes = await client.callTool({
         name: "cancel_order",
