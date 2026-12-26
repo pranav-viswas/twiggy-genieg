@@ -11,7 +11,7 @@
   "scripts": {
     "audit:dataset": "node scripts/audit-dataset.mjs",
     "build": "pnpm -r --sort build",
-    "typecheck": "pnpm --filter @twiggy/shared build && pnpm -r --sort typecheck",
+    "typecheck": "pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/db build && pnpm --filter @twiggy/api typecheck && pnpm --filter @twiggy/web typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
