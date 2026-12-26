@@ -322,8 +322,12 @@ export function CartPanel({
           </div>
           {!preview.withinBudget ? <div className="alert alert-warning" role="alert">This order exceeds your saved budget. Update your cart before placing it.</div> : null}
           <label className="field">
-            <span className="field-label">Delivery address (optional)</span>
-            <input className="input" value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} maxLength={300} placeholder="Enter delivery address" />
+            <span className="field-label">Delivery address</span>
+            <input className="input" required value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} maxLength={300} placeholder="Enter delivery address" />
+            <span className="field-hint">This is where your order will be delivered.</span>
+            <span style={{ color: "var(--charcoal-500)", fontSize: "0.8rem" }}>
+              {deliveryAddress.trim() ? `Delivering to: ${deliveryAddress.trim()}` : "Add a delivery address to continue."}
+            </span>
           </label>
           {preview.requiresHighValueApproval ? (
             <div className="alert alert-warning">
@@ -341,7 +345,7 @@ export function CartPanel({
             type="button"
             className="btn btn-primary"
             onClick={() => void handlePlace()}
-            disabled={placing || !confirmed || !preview.withinBudget || (preview.requiresHighValueApproval && !approvalToken)}
+            disabled={placing || !confirmed || !deliveryAddress.trim() || !preview.withinBudget || (preview.requiresHighValueApproval && !approvalToken)}
           >
             {placing ? "Placing order…" : `Confirm and place order · ${money(preview.totalPaise)}`}
           </button>
@@ -356,6 +360,7 @@ export function CartPanel({
           <div><strong>Status:</strong> {placedOrder.status}</div>
           <div><strong>Amount:</strong> {money(placedOrder.totalPaise)}</div>
           <div><strong>Estimated delivery:</strong> {placedOrder.etaMinutes} min</div>
+          {placedOrder.deliveryAddress ? <div><strong>Delivering to:</strong> {placedOrder.deliveryAddress}</div> : null}
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleTrack()} disabled={tracking || placedOrder.status === "DELIVERED" || placedOrder.status === "CANCELLED"}>{tracking ? "Live tracking…" : "Track live updates"}</button>
           {canCancel ? <button type="button" className="btn btn-danger-outline btn-sm" onClick={() => void handleCancel()} disabled={cancelling}>{cancelling ? "Cancelling…" : "Cancel order"}</button> : null}
           {placedOrder.events.length > 0 ? (
