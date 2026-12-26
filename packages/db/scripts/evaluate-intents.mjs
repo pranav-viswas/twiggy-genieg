@@ -16,6 +16,7 @@ import path from "node:path";
 import process from "node:process";
 import { log, error } from "node:console";
 import { performance } from "node:perf_hooks";
+import { URLSearchParams } from "node:url";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/client/index.js";
 
