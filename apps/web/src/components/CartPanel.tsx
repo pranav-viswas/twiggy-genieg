@@ -5,7 +5,7 @@ import { ApiClientError } from "@/lib/api";
 import * as cartApi from "@/lib/cart";
 import * as orderApi from "@/lib/order";
 
-export function CartPanel({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
+export function CartPanel({ token, onUnauthorized, refreshKey = 0 }: { token: string; onUnauthorized: () => void; refreshKey?: number }) {
   const [cart, setCart] = useState<cartApi.CartViewDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
@@ -45,7 +45,7 @@ export function CartPanel({ token, onUnauthorized }: { token: string; onUnauthor
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, refreshKey]);
 
   const mutate = useCallback(
     async (fn: () => Promise<cartApi.CartViewDto>) => {
