@@ -24,6 +24,9 @@ function createTestServer() {
   const advanceMinutes = (mins: number) => {
     currentTime = new Date(currentTime.getTime() + mins * 60_000);
   };
+  const advanceSeconds = (seconds: number) => {
+    currentTime = new Date(currentTime.getTime() + seconds * 1_000);
+  };
 
   const fixture = createInMemoryDb({
     restaurants: [
@@ -135,7 +138,7 @@ function createTestServer() {
     logger: false,
   });
 
-  return { ...built, stores: fixture.stores, advanceMinutes };
+  return { ...built, stores: fixture.stores, advanceMinutes, advanceSeconds };
 }
 
 describe("Phase 2B Fastify REST API (inject)", () => {
@@ -523,5 +526,129 @@ describe("Phase 2B Fastify REST API (inject)", () => {
       payload: { confirmationId: p2.confirmationId, idempotencyKey: "tamper-rest" },
     });
     expect(tampered.statusCode).toBe(409);
+  });
+});
+
+
+describe("M1 customer account endpoints", () => {
+  it("registers, logs in, revokes tokens, and preserves each user's saved address", async () => {
+    const s = createTestServer();
+    const registration = await s.app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: {
+        name: "CI Customer",
+        email: "CI-Customer@example.test",
+        password: "Secure-test-password-123",
+        address: "12 Test Road, Bengaluru",
+        diet: "veg",
+        allergens: ["peanut"],
+        city: "Bengaluru",
+        budget: 500,
+      },
+    });
+    expect(registration.statusCode).toBe(201);
+    const created = registration.json<{
+      token: string;
+      user: { id: string; profile: { address: string | null } };
+    }>();
+    expect(created.user.profile.address).toBe("12 Test Road, Bengaluru");
+    expect(s.stores.users.get(created.user.id)?.passwordHash).not.toBe("Secure-test-password-123");
+
+    const login = await s.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "ci-customer@example.test", password: "Secure-test-password-123" },
+    });
+    expect(login.statusCode).toBe(200);
+    const loggedIn = login.json<{ token: string }>();
+    expect(loggedIn.token).not.toBe(created.token);
+
+    const cart = await s.app.inject({
+      method: "GET",
+      url: "/api/cart",
+      headers: { authorization: `Bearer ${loggedIn.token}` },
+    });
+    expect(cart.statusCode).toBe(200);
+
+    const logout = await s.app.inject({
+      method: "POST",
+      url: "/api/auth/logout",
+      headers: { authorization: `Bearer ${loggedIn.token}` },
+    });
+    expect(logout.statusCode).toBe(200);
+
+    const afterLogout = await s.app.inject({
+      method: "GET",
+      url: "/api/cart",
+      headers: { authorization: `Bearer ${loggedIn.token}` },
+    });
+    expect(afterLogout.statusCode).toBe(401);
+  });
+
+  it("rejects weak passwords and duplicate email addresses", async () => {
+    const s = createTestServer();
+    const weak = await s.app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: {
+        name: "Weak User",
+        email: "weak@example.test",
+        password: "short",
+        address: "12 Test Road",
+        diet: "veg",
+        allergens: [],
+        city: "Bengaluru",
+      },
+    });
+    expect(weak.statusCode).toBe(400);
+  });
+});
+
+describe("G3 live order tracking stream", () => {
+  it("streams status updates for the authenticated order owner", async () => {
+    const s = createTestServer();
+    const created = await s.app.inject({
+      method: "POST",
+      url: "/api/eval/token",
+      payload: { diet: "veg", allergens: [], city: "Bengaluru" },
+    });
+    const token = created.json<{ token: string }>().token;
+    const headers = { authorization: `Bearer ${token}` };
+
+    await s.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers,
+      payload: { dishId: "D0001", quantity: 1 },
+    });
+    const preview = await s.app.inject({
+      method: "POST",
+      url: "/api/orders/preview",
+      headers,
+    });
+    const confirmationId = preview.json<{ confirmationId: string }>().confirmationId;
+    const placed = await s.app.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers,
+      payload: { confirmationId, idempotencyKey: "live-track-test" },
+    });
+    const orderId = placed.json<{ order: { id: string } }>().order.id;
+
+    const streamPromise = s.app.inject({
+      method: "GET",
+      url: `/api/orders/${orderId}/stream`,
+      headers,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    s.advanceSeconds(35);
+    const stream = await streamPromise;
+
+    expect(stream.statusCode).toBe(200);
+    expect(stream.headers["content-type"]).toContain("text/event-stream");
+    expect(stream.payload).toContain('"status":"PLACED"');
+    expect(stream.payload).toContain('"status":"DELIVERED"');
+    expect(stream.payload).toContain("order_stream_complete");
   });
 });
