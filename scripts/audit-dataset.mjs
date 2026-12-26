@@ -9,9 +9,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
+import { log } from "node:console";
 
+const strictMode = process.argv.includes("--strict");
+const datasetArgument = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
 const datasetDir = path.resolve(
-  process.argv[2] ?? process.env.DATASET_DIR ?? "data/extracted/twiggy_genie_v1",
+  datasetArgument ?? process.env.DATASET_DIR ?? "data/extracted/twiggy_genie_v1",
 );
 
 function readJson(filename) {
@@ -161,4 +165,31 @@ const report = {
   },
 };
 
-console.log(JSON.stringify(report, null, 2));
+if (strictMode) {
+  const failures = [];
+  const restaurantsWithoutDishes = restaurants.filter((r) => !dishesPerRestaurant.has(r.id)).length;
+  const dishCounts = [...dishesPerRestaurant.values()];
+  const minDishCount = dishCounts.length ? Math.min(...dishCounts) : 0;
+  const maxDishCount = dishCounts.length ? Math.max(...dishCounts) : 0;
+
+  if (restaurants.length !== 120) failures.push(`Expected 120 restaurants, found ${restaurants.length}`);
+  if (csvRestaurantRows !== restaurants.length) failures.push(`Restaurant CSV/JSON row mismatch: ${csvRestaurantRows} vs ${restaurants.length}`);
+  if (dishes.length !== 3000) failures.push(`Expected 3000 dishes, found ${dishes.length}`);
+  if (csvDishRows !== dishes.length) failures.push(`Dish CSV/JSON row mismatch: ${csvDishRows} vs ${dishes.length}`);
+  if (intents.length !== 40) failures.push(`Expected 40 evaluation intents, found ${intents.length}`);
+  if (uniqueTexts.size !== 13) failures.push(`Expected 13 unique intent templates, found ${uniqueTexts.size}`);
+  if (duplicateRestaurantIds !== 0) failures.push(`Found ${duplicateRestaurantIds} duplicate restaurant IDs`);
+  if (duplicateDishIds !== 0) failures.push(`Found ${duplicateDishIds} duplicate dish IDs`);
+  if (orphanDishes.length !== 0) failures.push(`Found ${orphanDishes.length} dishes with missing restaurant foreign keys`);
+  if (restaurantsWithoutDishes !== 0) failures.push(`Found ${restaurantsWithoutDishes} restaurants without dishes`);
+  if (minDishCount !== 25 || maxDishCount !== 25) failures.push(`Expected exactly 25 dishes per restaurant, found range ${minDishCount}-${maxDishCount}`);
+
+  if (failures.length > 0) {
+    log(`Dataset audit failed:\\n- ${failures.join("\\n- ")}`);
+    process.exitCode = 1;
+  } else {
+    log("Strict dataset audit passed.");
+  }
+}
+
+log(JSON.stringify(report, null, 2));

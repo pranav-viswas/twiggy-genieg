@@ -5,6 +5,7 @@ export interface AuthenticatedProfile {
   allergens: string[];
   city: SupportedCity;
   budgetPaise: number | null;
+  address?: string | null;
   lat: number | null;
   lng: number | null;
 }

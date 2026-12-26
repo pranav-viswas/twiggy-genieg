@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Send, Sparkles, Square } from "lucide-react";
 import { DiscoveryPanel } from "@/components/DiscoveryPanel";
 import { CartPanel } from "@/components/CartPanel";
+import type { OrderDto } from "@/lib/order";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ToolTraceCard, type UiToolTrace } from "@/components/ToolTraceCard";
 import {
@@ -12,6 +13,7 @@ import {
   fetchRestaurantMenu,
   searchRestaurants,
   streamChatTurn,
+  logoutAccount,
   type RestaurantMenuResponse,
   type RestaurantSearchItem,
 } from "@/lib/api";
@@ -54,6 +56,7 @@ export default function ChatWorkspacePage() {
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [cartRefreshKey, setCartRefreshKey] = useState(0);
+  const [previewRequestKey, setPreviewRequestKey] = useState(0);
 
   const [selectedMenu, setSelectedMenu] = useState<RestaurantMenuResponse | null>(null);
   const [loadingMenu, setLoadingMenu] = useState(false);
@@ -122,6 +125,7 @@ export default function ChatWorkspacePage() {
   }, [messages]);
 
   const handleResetSession = () => {
+    if (session?.token) void logoutAccount(session.token).catch(() => undefined);
     abortRef.current?.abort();
     abortRef.current = null;
     clearSession();
@@ -212,6 +216,8 @@ export default function ChatWorkspacePage() {
                     });
                   } else if (event.toolName === "add_to_cart" || event.toolName === "view_cart") {
                     setCartRefreshKey((value) => value + 1);
+                  } else if (event.toolName === "preview_order") {
+                    setPreviewRequestKey((value) => value + 1);
                   } else if (event.toolName === "get_menu") {
                     const rid = event.summary.restaurantId;
                     if (typeof rid === "string") {
@@ -294,6 +300,30 @@ export default function ChatWorkspacePage() {
     }
   };
 
+  const handleOrderUpdate = (order: OrderDto) => {
+    const messageId = `order-${order.id}-${order.status}`;
+    const labels: Record<string, string> = {
+      PLACED: "Order placed. The restaurant has received it.",
+      ACCEPTED: "The restaurant accepted your order.",
+      CONFIRMED: "Your order is confirmed.",
+      PREPARING: "Your food is being prepared.",
+      OUT_FOR_DELIVERY: "Your order is out for delivery.",
+      DELIVERED: "Your order has been delivered.",
+      CANCELLED: "Your order was cancelled.",
+    };
+    setMessages((previous) => {
+      if (previous.some((message) => message.id === messageId)) return previous;
+      return [
+        ...previous,
+        {
+          id: messageId,
+          role: "assistant",
+          content: `Live order update · ${order.id}: ${labels[order.status] ?? order.status}`,
+        },
+      ];
+    });
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void sendMessage(input);
@@ -339,7 +369,7 @@ export default function ChatWorkspacePage() {
                   </div>
                 </div>
               </div>
-              <span className="badge badge-neutral">Phase 4C · Discovery</span>
+              <span className="badge badge-neutral">Live ordering workspace</span>
             </div>
 
             <div className="chat-messages" ref={scrollRef}>
@@ -490,12 +520,15 @@ export default function ChatWorkspacePage() {
           <CartPanel
             token={session.token}
             refreshKey={cartRefreshKey}
+            previewRequestKey={previewRequestKey}
+            defaultDeliveryAddress={session.profile.address ?? ""}
+            onOrderUpdate={handleOrderUpdate}
             onUnauthorized={() => {
               abortRef.current?.abort();
               abortRef.current = null;
               clearSession();
               setSession(null);
-              router.replace("/onboarding");
+              router.replace("/login");
             }}
           />
         </div>

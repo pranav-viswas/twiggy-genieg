@@ -6,12 +6,14 @@ import {
   type LlmGenerateOutput,
   type LlmProvider,
   type LlmStreamChunk,
+  type LlmTokenUsage,
   type ToolCallRequest,
 } from "./types.js";
 
 export interface GeminiStreamChunkLike {
   text?: string;
   functionCalls?: FunctionCall[];
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
   candidates?: Array<{
     finishReason?: string;
     content?: {
@@ -43,6 +45,7 @@ export interface GeminiClientLike {
       text?: string;
       functionCalls?: FunctionCall[];
       candidates?: Array<{ finishReason?: string }>;
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
     }>;
     generateContentStream?(params: {
       model: string;
@@ -183,6 +186,19 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
   );
 }
 
+function normalizeUsage(value: {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  totalTokenCount?: number;
+} | undefined): LlmTokenUsage | undefined {
+  if (!value) return undefined;
+  const promptTokens = Number(value.promptTokenCount ?? 0);
+  const completionTokens = Number(value.candidatesTokenCount ?? 0);
+  const totalTokens = Number(value.totalTokenCount ?? promptTokens + completionTokens);
+  if (![promptTokens, completionTokens, totalTokens].every(Number.isFinite)) return undefined;
+  return { promptTokens, completionTokens, totalTokens };
+}
+
 /**
  * Gemini adapter using the official `@google/genai` SDK (`ai.models.generateContent`).
  * Reads GEMINI_API_KEY and GEMINI_MODEL from options/env — never hardcoded or exposed.
@@ -270,6 +286,7 @@ export class GeminiProvider implements LlmProvider {
         text: response.text ?? null,
         toolCalls,
         finishReason: response.candidates?.[0]?.finishReason,
+        usage: normalizeUsage(response.usageMetadata),
       };
     } catch (err) {
       throw mapProviderError(err, this.name);
@@ -293,61 +310,80 @@ export class GeminiProvider implements LlmProvider {
       for (const toolCall of output.toolCalls) {
         yield { type: "tool_call", toolCall };
       }
-      yield { type: "done", finishReason: output.finishReason };
+      yield { type: "done", finishReason: output.finishReason, usage: output.usage };
       return;
     }
 
-    if (input.signal?.aborted) {
-      return;
-    }
+    if (input.signal?.aborted) return;
 
     const timeoutMs = input.timeoutMs ?? this.defaultTimeoutMs;
     const contents = toGeminiContents(input.messages);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-    }, timeoutMs);
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    let abortHandler: (() => void) | undefined;
+    let iterator: AsyncIterator<GeminiStreamChunkLike> | undefined;
 
-    try {
-      const stream = await this.client.models.generateContentStream({
-        model: this.model,
-        contents,
-        config: {
-          systemInstruction: input.systemInstruction,
-          tools:
-            input.tools.length > 0
-              ? [
-                  {
-                    functionDeclarations: input.tools.map((tool) => ({
-                      name: tool.name,
-                      description: tool.description,
-                      parametersJsonSchema: tool.parametersJsonSchema,
-                    })),
-                  },
-                ]
-              : undefined,
-        },
-      });
-
-      let finishReason: string | undefined;
-
-      for await (const chunk of stream) {
-        if (input.signal?.aborted) {
-          return;
-        }
-        if (timedOut) {
-          throw new LlmProviderError(
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(
+          new LlmProviderError(
             "TIMEOUT",
-            `Gemini stream timed out after ${timeoutMs}ms.`,
+            "Gemini stream timed out after " + timeoutMs + "ms.",
             this.name,
             true,
-          );
-        }
+          ),
+        );
+      }, timeoutMs);
+    });
+
+    const abortPromise: Promise<never> = input.signal
+      ? new Promise<never>((_resolve, reject) => {
+          abortHandler = () => reject(new Error("Gemini request aborted."));
+          if (input.signal?.aborted) {
+            abortHandler();
+          } else {
+            input.signal?.addEventListener("abort", abortHandler, { once: true });
+          }
+        })
+      : new Promise<never>(() => undefined);
+
+    try {
+      const stream = await Promise.race([
+        this.client.models.generateContentStream!({
+          model: this.model,
+          contents,
+          config: {
+            systemInstruction: input.systemInstruction,
+            tools:
+              input.tools.length > 0
+                ? [
+                    {
+                      functionDeclarations: input.tools.map((tool) => ({
+                        name: tool.name,
+                        description: tool.description,
+                        parametersJsonSchema: tool.parametersJsonSchema,
+                      })),
+                    },
+                  ]
+                : undefined,
+          },
+        }),
+        timeoutPromise,
+        abortPromise,
+      ]);
+
+      iterator = stream[Symbol.asyncIterator]();
+      let finishReason: string | undefined;
+      let usage: LlmTokenUsage | undefined;
+
+      while (true) {
+        const next = await Promise.race([iterator.next(), timeoutPromise, abortPromise]);
+        if (next.done) break;
+
+        const chunk = next.value;
+        usage = normalizeUsage(chunk.usageMetadata) ?? usage;
 
         const candidate = chunk.candidates?.[0];
-        if (candidate?.finishReason) {
-          finishReason = candidate.finishReason;
-        }
+        if (candidate?.finishReason) finishReason = candidate.finishReason;
 
         const parts = candidate?.content?.parts;
         if (parts && parts.length > 0) {
@@ -393,12 +429,18 @@ export class GeminiProvider implements LlmProvider {
         }
       }
 
-      yield { type: "done", finishReason };
+      yield { type: "done", finishReason, usage };
     } catch (err) {
       if (input.signal?.aborted) return;
       throw mapProviderError(err, this.name);
     } finally {
-      clearTimeout(timer);
+      if (timeoutId) clearTimeout(timeoutId);
+      if (input.signal && abortHandler) {
+        input.signal.removeEventListener("abort", abortHandler);
+      }
+      if (iterator?.return) {
+        void Promise.resolve(iterator.return()).catch(() => undefined);
+      }
     }
   }
 }

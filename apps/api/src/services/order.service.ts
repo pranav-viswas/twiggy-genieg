@@ -97,16 +97,46 @@ export interface OrderDto {
   }>;
 }
 
-const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set(["CONFIRMED", "PREPARING"]);
+const CANCELLABLE_STATUSES: ReadonlySet<OrderStatus> = new Set([
+  "PLACED",
+  "ACCEPTED",
+  "CONFIRMED", // retained for pre-lifecycle legacy orders
+  "PREPARING",
+]);
 
-/** Computes deterministic simulated order status from elapsed time (never overrides CANCELLED). */
+const ORDER_LIFECYCLE = [
+  { status: "PLACED" as OrderStatus, afterSeconds: 0, note: "Order placed successfully." },
+  { status: "ACCEPTED" as OrderStatus, afterSeconds: 5, note: "Restaurant accepted the order." },
+  { status: "PREPARING" as OrderStatus, afterSeconds: 10, note: "Restaurant started preparing the order." },
+  { status: "OUT_FOR_DELIVERY" as OrderStatus, afterSeconds: 20, note: "Order handed to the delivery partner." },
+  { status: "DELIVERED" as OrderStatus, afterSeconds: 30, note: "Order delivered successfully." },
+] as const;
+
+/** Computes the deterministic lifecycle state from elapsed time; CANCELLED is terminal. */
 function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date): OrderStatus {
   if (status === "CANCELLED" || status === "DELIVERED") return status;
-  const elapsedMinutes = Math.floor((now.getTime() - createdAt.getTime()) / 60_000);
-  if (elapsedMinutes >= 35) return "DELIVERED";
-  if (elapsedMinutes >= 15) return "OUT_FOR_DELIVERY";
-  if (elapsedMinutes >= 5) return "PREPARING";
-  return "CONFIRMED";
+  const elapsedSeconds = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 1_000));
+  if (elapsedSeconds >= 30) return "DELIVERED";
+  if (elapsedSeconds >= 20) return "OUT_FOR_DELIVERY";
+  if (elapsedSeconds >= 10) return "PREPARING";
+  if (elapsedSeconds >= 5) return "ACCEPTED";
+  return "PLACED";
+}
+
+function pendingLifecycleEvents(
+  createdAt: Date,
+  now: Date,
+  existingEvents: Array<{ status: OrderStatus }>,
+): Array<{ status: OrderStatus; note: string; createdAt: Date }> {
+  const elapsedSeconds = Math.max(0, Math.floor((now.getTime() - createdAt.getTime()) / 1_000));
+  const existing = new Set(existingEvents.map((event) => event.status));
+  return ORDER_LIFECYCLE
+    .filter((step) => step.afterSeconds <= elapsedSeconds && !existing.has(step.status))
+    .map((step) => ({
+      status: step.status,
+      note: step.note,
+      createdAt: new Date(createdAt.getTime() + step.afterSeconds * 1_000),
+    }));
 }
 
 function safeTimingEqualHex(a: string, b: string): boolean {
@@ -327,6 +357,7 @@ export class OrderService {
         totalRupees: paiseToRupees(pricing.totalPaise),
         etaMinutes: eta.totalEtaMinutes,
         withinBudget,
+        deliveryAddress: auth.profile.address ?? null,
         requiresHighValueApproval: pricing.requiresHighValueApproval,
         expiresAt,
       };
@@ -626,13 +657,13 @@ export class OrderService {
             restaurantId: cart.restaurant.id,
             confirmationId: confirmation.id,
             idempotencyKey,
-            status: "CONFIRMED",
+            status: "PLACED",
             subtotalPaise: pricing.subtotalPaise,
             deliveryFeePaise: pricing.deliveryFeePaise,
             taxPaise: pricing.taxPaise,
             totalPaise: pricing.totalPaise,
             etaMinutes: confirmation.etaMinutes,
-            deliveryAddress: input.deliveryAddress ?? null,
+            deliveryAddress: input.deliveryAddress?.trim() || auth.profile.address?.trim() || null,
             items: {
               create: cart.items.map((i) => ({
                 dishId: i.dish.id,
@@ -643,8 +674,8 @@ export class OrderService {
             },
             events: {
               create: {
-                status: "CONFIRMED",
-                note: "Order confirmed and sent to restaurant.",
+                status: "PLACED",
+                note: "Order placed successfully.",
               },
             },
           },
@@ -677,6 +708,63 @@ export class OrderService {
     }
   }
 
+  /**
+   * Builds a compact, user-scoped preference memory from previous non-cancelled orders.
+   * This is context for "my usual" requests only; current explicit constraints always win.
+   */
+  async getPreferenceMemory(auth: AuthContext): Promise<{
+    ordersConsidered: number;
+    favoriteDishes: Array<{ name: string; restaurantName: string; quantity: number; orderCount: number; lastOrderedAt: Date }>;
+  }> {
+    const orders = await this.db.order.findMany({
+      where: { userId: auth.userId, status: { not: "CANCELLED" } },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      include: { items: true, restaurant: true },
+    });
+    const favorites = new Map<string, {
+      name: string;
+      restaurantName: string;
+      quantity: number;
+      orderCount: number;
+      lastOrderedAt: Date;
+    }>();
+    for (const order of orders) {
+      const restaurantName = String(order.restaurant?.name ?? "Unknown restaurant").slice(0, 100);
+      for (const item of order.items) {
+        const name = [...String(item.dishNameSnapshot ?? "")]
+          .filter((character) => {
+            const code = character.charCodeAt(0);
+            return code >= 32 && code !== 127;
+          })
+          .join("")
+          .trim()
+          .slice(0, 100);
+        if (!name) continue;
+        const key = `${order.restaurantId}:${name.toLowerCase()}`;
+        const existing = favorites.get(key);
+        if (existing) {
+          existing.quantity += item.quantity;
+          existing.orderCount += 1;
+        } else {
+          favorites.set(key, {
+            name,
+            restaurantName,
+            quantity: item.quantity,
+            orderCount: 1,
+            lastOrderedAt: order.createdAt,
+          });
+        }
+      }
+    }
+    return {
+      ordersConsidered: orders.length,
+      favoriteDishes: [...favorites.values()]
+        .sort((a, b) => b.orderCount - a.orderCount || b.quantity - a.quantity || b.lastOrderedAt.getTime() - a.lastOrderedAt.getTime())
+        .slice(0, 5),
+    };
+  }
+
   /** Tracks an order belonging strictly to the authenticated user (prevents IDOR). */
   async trackOrder(auth: AuthContext, orderId: string): Promise<OrderDto> {
     const order = await this.db.order.findFirst({
@@ -688,18 +776,15 @@ export class OrderService {
       throw new DomainError("NOT_FOUND", `Order "${orderId}" was not found.`, 404);
     }
 
-    const simulated = computeSimulatedStatus(order.status, order.createdAt, this.clock());
-    if (simulated !== order.status) {
+    const now = this.clock();
+    const simulated = computeSimulatedStatus(order.status, order.createdAt, now);
+    const missingEvents = pendingLifecycleEvents(order.createdAt, now, order.events);
+    if (simulated !== order.status || missingEvents.length > 0) {
       const updated = await this.db.order.update({
         where: { id: order.id },
         data: {
           status: simulated,
-          events: {
-            create: {
-              status: simulated,
-              note: `Simulated order status transitioned to ${simulated}.`,
-            },
-          },
+          ...(missingEvents.length > 0 ? { events: { create: missingEvents } } : {}),
         },
         include: { items: true, events: { orderBy: { createdAt: "asc" } } },
       });

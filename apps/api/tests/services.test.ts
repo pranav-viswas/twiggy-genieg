@@ -17,6 +17,9 @@ function buildFixture() {
   const advanceMinutes = (mins: number) => {
     currentTime = new Date(currentTime.getTime() + mins * 60_000);
   };
+  const advanceSeconds = (seconds: number) => {
+    currentTime = new Date(currentTime.getTime() + seconds * 1_000);
+  };
 
   const fixture = createInMemoryDb({
     restaurants: [
@@ -185,6 +188,7 @@ function buildFixture() {
     cartService,
     orderService,
     advanceMinutes,
+    advanceSeconds,
   };
 }
 
@@ -465,12 +469,169 @@ describe("Phase 2A Core Domain Services", () => {
       code: "NOT_FOUND",
     });
 
-    // Track advances status after 20 min -> OUT_FOR_DELIVERY (not cancellable)
-    f.advanceMinutes(20);
+    // Track advances through the simulated lifecycle after 25 seconds -> OUT_FOR_DELIVERY.
+    f.advanceSeconds(25);
     const tracked = await f.orderService.trackOrder(authA, orderId);
     expect(tracked.status).toBe("OUT_FOR_DELIVERY");
+    expect(tracked.events.map((event) => event.status)).toEqual([
+      "PLACED",
+      "ACCEPTED",
+      "PREPARING",
+      "OUT_FOR_DELIVERY",
+    ]);
     await expect(f.orderService.cancelOrder(authA, orderId)).rejects.toMatchObject({
       code: "ORDER_NOT_CANCELLABLE",
     });
+  });
+});
+
+
+describe("M1 customer account registration and login", () => {
+  it("creates isolated customer account, persists a password hash, and authenticates a fresh login", async () => {
+    const fixture = createInMemoryDb();
+    const auth = new AuthService(fixture.db, { defaultTokenTtlHours: 1 });
+    const registration = {
+      name: "Twiggy Test User",
+      email: "Customer@Twiggy.Test",
+      password: "Secure-test-password-123",
+      address: "12 Test Street, Bengaluru",
+      diet: "veg",
+      allergens: ["peanut"],
+      city: "Bengaluru",
+      budget: 500,
+    };
+
+    const created = await auth.registerAccount(registration);
+    expect(created.user.email).toBe("customer@twiggy.test");
+    expect(created.user.name).toBe("Twiggy Test User");
+    expect(created.user.profile.address).toBe("12 Test Street, Bengaluru");
+    expect(created.user.profile.diet).toBe("veg");
+    expect(created.user.profile.allergens).toEqual(["peanut"]);
+
+    const storedUser = [...fixture.stores.users.values()][0]!;
+    expect(storedUser.passwordHash).toMatch(/^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/i);
+    expect(storedUser.passwordHash).not.toBe(registration.password);
+
+    const authenticated = await auth.verifyBearerToken(created.token);
+    expect(authenticated.userId).toBe(created.user.id);
+    expect(authenticated.isEval).toBe(false);
+    expect(authenticated.profile.address).toBe("12 Test Street, Bengaluru");
+
+    const loggedIn = await auth.loginAccount({
+      email: "CUSTOMER@TWIGGY.TEST",
+      password: registration.password,
+    });
+    expect(loggedIn.user.id).toBe(created.user.id);
+    expect(loggedIn.token).not.toBe(created.token);
+    expect((await auth.verifyBearerToken(loggedIn.token)).userId).toBe(created.user.id);
+
+    await expect(
+      auth.loginAccount({ email: registration.email, password: "wrong-password" }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(auth.registerAccount(registration)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+});
+
+
+describe("G2 user-scoped order preference memory", () => {
+  it("summarizes only the authenticated user's previously ordered dishes", async () => {
+    const f = buildFixture();
+    const firstUser = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const secondUser = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const firstAuth = await f.authService.verifyBearerToken(firstUser.token);
+    const secondAuth = await f.authService.verifyBearerToken(secondUser.token);
+
+    for (const key of ["memory-first", "memory-second"]) {
+      await f.cartService.addToCart(firstAuth, { dishId: "D0001", quantity: 1 });
+      const preview = await f.orderService.previewOrder(firstAuth);
+      await f.orderService.placeOrder(firstAuth, {
+        confirmationId: preview.confirmationId,
+        idempotencyKey: key,
+      });
+    }
+
+    const memory = await f.orderService.getPreferenceMemory(firstAuth);
+    expect(memory.ordersConsidered).toBe(2);
+    expect(memory.favoriteDishes[0]).toMatchObject({
+      name: "Idli Sambar",
+      restaurantName: "Chaat Hub 1",
+      quantity: 2,
+      orderCount: 2,
+    });
+
+    const otherUserMemory = await f.orderService.getPreferenceMemory(secondAuth);
+    expect(otherUserMemory.ordersConsidered).toBe(0);
+    expect(otherUserMemory.favoriteDishes).toEqual([]);
+  });
+});
+
+
+describe("M2 multi-turn cart quantity edits", () => {
+  it("supports additive quantities, exact SET quantities, and SET zero removal", async () => {
+    const f = buildFixture();
+    const user = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await f.authService.verifyBearerToken(user.token);
+
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    let cart = await f.cartService.viewCart(auth);
+    expect(cart.items.find((item) => item.dishId === "D0001")?.quantity).toBe(2);
+
+    await f.cartService.addToCart(auth, {
+      dishId: "D0001",
+      quantity: 2,
+      quantityMode: "SET",
+    });
+    cart = await f.cartService.viewCart(auth);
+    expect(cart.items.find((item) => item.dishId === "D0001")?.quantity).toBe(2);
+
+    await f.cartService.addToCart(auth, {
+      dishId: "D0001",
+      quantity: 0,
+      quantityMode: "SET",
+    });
+    cart = await f.cartService.viewCart(auth);
+    expect(cart.items).toHaveLength(0);
+  });
+});
+
+
+describe("M2 checkout address binding", () => {
+  it("shows the saved delivery address in preview and snapshots it into the order", async () => {
+    const f = buildFixture();
+    const registration = await f.authService.registerAccount({
+      name: "Address Test",
+      email: "address-test@example.test",
+      password: "Secure-address-password-123",
+      address: "24 Food Street, Bengaluru",
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500,
+    });
+    const auth = await f.authService.verifyBearerToken(registration.token);
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+
+    const preview = await f.orderService.previewOrder(auth);
+    expect(preview.deliveryAddress).toBe("24 Food Street, Bengaluru");
+
+    const placed = await f.orderService.placeOrder(auth, {
+      confirmationId: preview.confirmationId,
+      idempotencyKey: "saved-address-order",
+    });
+    expect(placed.order.deliveryAddress).toBe("24 Food Street, Bengaluru");
+    expect(placed.order.events[0]?.status).toBe("PLACED");
   });
 });

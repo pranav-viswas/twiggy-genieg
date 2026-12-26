@@ -395,7 +395,7 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect(resA.trace[1]!.errorCode).toBe("SAFETY_VIOLATION");
     // High-value order without explicit server approval fails closed
     expect(resA.trace[2]!.isError).toBe(true);
-    expect(resA.trace[2]!.errorCode).toBe("HIGH_VALUE_APPROVAL_REQUIRED");
+    expect(resA.trace[2]!.errorCode).toBe("EXPLICIT_CONFIRMATION_REQUIRED");
 
     // Cross-user isolation: User B cannot place User A's preview
     const providerB = new MockProvider([
@@ -563,4 +563,190 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect("id" in (contents[1]!.parts![0]!.functionCall ?? {})).toBe(false);
     expect("id" in (contents[2]!.parts![0]!.functionResponse ?? {})).toBe(false);
   });
+
+  it("captures Gemini prompt and completion token usage for normal and streaming responses", async () => {
+    const mockClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({
+          text: "Measured response",
+          functionCalls: [],
+          candidates: [{ finishReason: "STOP" }],
+          usageMetadata: {
+            promptTokenCount: 120,
+            candidatesTokenCount: 30,
+            totalTokenCount: 150,
+          },
+        })),
+        generateContentStream: vi.fn(async () => ({
+          async *[Symbol.asyncIterator]() {
+            yield {
+              text: "Streamed response",
+              usageMetadata: {
+                promptTokenCount: 200,
+                candidatesTokenCount: 50,
+                totalTokenCount: 250,
+              },
+            };
+          },
+        })),
+      },
+    };
+    const provider = new GeminiProvider({ client: mockClient });
+    const input = {
+      systemInstruction: "sys",
+      messages: [{ role: "user" as const, text: "hello" }],
+      tools: [],
+    };
+
+    const normal = await provider.generate(input);
+    expect(normal.usage).toEqual({
+      promptTokens: 120,
+      completionTokens: 30,
+      totalTokens: 150,
+    });
+
+    const chunks = [];
+    for await (const chunk of provider.generateStream(input)) chunks.push(chunk);
+    expect(chunks.find((chunk) => chunk.type === "done")).toMatchObject({
+      type: "done",
+      usage: {
+        promptTokens: 200,
+        completionTokens: 50,
+        totalTokens: 250,
+      },
+    });
+  });
+
+
+  it("includes provider token usage in the completed chat SSE event", async () => {
+    const env = createTestEnv();
+    const created = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(created.token);
+    const provider: LlmProvider = {
+      name: "usage-mock",
+      async generate() {
+        return { text: "Hello", toolCalls: [], usage: { promptTokens: 80, completionTokens: 20, totalTokens: 100 } };
+      },
+      async *generateStream() {
+        yield { type: "text_delta", delta: "Hello" };
+        yield { type: "done", usage: { promptTokens: 80, completionTokens: 20, totalTokens: 100 } };
+      },
+    };
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+    const events = [];
+    for await (const event of orchestrator.runTurnStream(auth, { userMessage: "hello" })) {
+      events.push(event);
+    }
+    expect(events.at(-1)).toMatchObject({
+      type: "message_complete",
+      usage: { promptTokens: 80, completionTokens: 20, totalTokens: 100 },
+    });
+  });
+
+
+  it("times out when a Gemini stream never yields its first chunk", async () => {
+    const neverClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused", functionCalls: [] })),
+        generateContentStream: vi.fn(
+          () => new Promise<AsyncIterable<{ text?: string }>>(() => undefined),
+        ),
+      },
+    };
+    const provider = new GeminiProvider({ client: neverClient, defaultTimeoutMs: 25 });
+    await expect(async () => {
+      for await (const _chunk of provider.generateStream({
+        systemInstruction: "sys",
+        messages: [{ role: "user", text: "hello" }],
+        tools: [],
+      })) {
+        // No first chunk should ever arrive.
+      }
+    }).rejects.toMatchObject({ code: "TIMEOUT" });
+  });
+
+
+  it("handles the multi-turn request 'make that two' using exact cart quantity mode", async () => {
+    const env = createTestEnv();
+    const user = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(user.token);
+
+    await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+
+    const provider = new MockProvider([
+      {
+        text: null,
+        toolCalls: [{
+          id: "set-two",
+          name: "add_to_cart",
+          args: { dishId: "D0001", quantity: 2, quantityMode: "SET" },
+        }],
+      },
+      { text: "Done — Idli Sambar quantity is now 2.", toolCalls: [] },
+      {
+        text: null,
+        toolCalls: [{
+          id: "remove-item",
+          name: "add_to_cart",
+          args: { dishId: "D0001", quantity: 0, quantityMode: "SET" },
+        }],
+      },
+      { text: "Removed Idli Sambar from your cart.", toolCalls: [] },
+    ]);
+
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+
+    const firstTurn = await orchestrator.runTurn(auth, {
+      userMessage: "Make that two.",
+      history: [
+        { role: "user", text: "Add one Idli Sambar to my cart." },
+        { role: "assistant", text: "Added one Idli Sambar." },
+      ],
+    });
+    expect(firstTurn.reply).toContain("quantity is now 2");
+    const afterSet = await env.cartService.viewCart(auth);
+    expect(afterSet.items.find((item) => item.dishId === "D0001")?.quantity).toBe(2);
+
+    const secondTurn = await orchestrator.runTurn(auth, {
+      userMessage: "Remove that from my cart.",
+      history: [
+        { role: "user", text: "Add one Idli Sambar to my cart." },
+        { role: "assistant", text: "Added one Idli Sambar." },
+        { role: "user", text: "Make that two." },
+        { role: "assistant", text: firstTurn.reply },
+      ],
+    });
+    expect(secondTurn.reply).toContain("Removed Idli Sambar");
+    expect((await env.cartService.viewCart(auth)).items).toHaveLength(0);
+
+    // The previous conversation is retained for the next generation request.
+    expect(provider.calls[0]!.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(provider.calls[2]!.messages.at(-1)).toMatchObject({
+      role: "user",
+      text: "Remove that from my cart.",
+    });
+  });
+
 });

@@ -30,6 +30,7 @@ export type ChatSseEvent =
       reply: string;
       iterations: number;
       iterationsExhausted: boolean;
+      usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
     }
   | { type: "error"; code: string; message: string };
 

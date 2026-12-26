@@ -100,7 +100,8 @@ const getMenuSchema = z
 const addToCartSchema = z
   .object({
     dishId: z.string().trim().min(1).max(64).describe("Dish ID (e.g. D0001)."),
-    quantity: z.number().int().min(1).max(50).describe("Quantity to add (1 to 50)."),
+    quantity: z.number().int().min(0).max(50).describe("ADD uses 1–50; SET uses the exact desired quantity, where 0 removes the dish."),
+    quantityMode: z.enum(["ADD", "SET"]).optional().describe("ADD increments an existing cart item (default). SET makes quantity the exact target; SET with quantity 0 removes the item."),
     replaceCart: z
       .boolean()
       .optional()
@@ -245,6 +246,7 @@ export function buildToolRegistry(): ReadonlyMap<string, RegisteredTool> {
         return deps.cartService.addToCart(auth, {
           dishId: args.dishId,
           quantity: args.quantity,
+          quantityMode: args.quantityMode,
           replaceCart: args.replaceCart,
         });
       },

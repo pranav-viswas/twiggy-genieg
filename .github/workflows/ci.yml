@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: twiggy-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Install, database, tests, typecheck, lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: twiggy
+          POSTGRES_PASSWORD: twiggy_ci_password
+          POSTGRES_DB: twiggy_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U twiggy -d twiggy_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      CI: true
+      NODE_ENV: test
+      DATABASE_URL: postgresql://twiggy:twiggy_ci_password@127.0.0.1:5432/twiggy_ci?schema=public
+      DATASET_DIR: data/ci/twiggy_genie_v1
+      API_PORT: "4000"
+      API_HOST: 127.0.0.1
+      API_PUBLIC_URL: http://127.0.0.1:4000
+      CORS_ORIGIN: http://127.0.0.1:3000
+      APPROVAL_SECRET: ci-only-approval-secret-with-more-than-32-bytes
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:4000
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate isolated CI dataset
+        run: node scripts/generate-ci-dataset.mjs
+
+      - name: Generate Prisma Client
+        run: pnpm db:generate
+
+      - name: Apply database migrations
+        run: pnpm db:migrate:deploy
+
+      - name: Audit CI dataset integrity
+        run: node scripts/audit-dataset.mjs "$DATASET_DIR" --strict
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck all workspaces
+        run: pnpm typecheck
+
+      - name: Run unit and database integration tests
+        run: pnpm test
+
+      - name: Build all workspaces
+        run: pnpm build

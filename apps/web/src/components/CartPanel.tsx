@@ -9,10 +9,16 @@ export function CartPanel({
   token,
   onUnauthorized,
   refreshKey = 0,
+  previewRequestKey = 0,
+  defaultDeliveryAddress = "",
+  onOrderUpdate,
 }: {
   token: string;
   onUnauthorized: () => void;
   refreshKey?: number;
+  previewRequestKey?: number;
+  defaultDeliveryAddress?: string;
+  onOrderUpdate?: (order: orderApi.OrderDto) => void;
 }) {
   const [cart, setCart] = useState<cartApi.CartViewDto | null>(null);
   const [loading, setLoading] = useState(false);
@@ -24,11 +30,17 @@ export function CartPanel({
   const [success, setSuccess] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState(defaultDeliveryAddress);
   const [placedOrder, setPlacedOrder] = useState<orderApi.OrderDto | null>(null);
   const [tracking, setTracking] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const unauthorizedRef = useRef(false);
+  const trackingAbortRef = useRef<AbortController | null>(null);
+  const lastPreviewRequestKeyRef = useRef(0);
+
+  useEffect(() => () => {
+    trackingAbortRef.current?.abort();
+  }, []);
 
   const handleAuthError = useCallback(
     (err: unknown) => {
@@ -57,6 +69,10 @@ export function CartPanel({
       setLoading(false);
     }
   }, [token, handleAuthError]);
+
+  useEffect(() => {
+    setDeliveryAddress(defaultDeliveryAddress);
+  }, [defaultDeliveryAddress]);
 
   useEffect(() => {
     setPreview(null);
@@ -101,7 +117,7 @@ export function CartPanel({
     void mutate(() => cartApi.clearCart(token));
   };
 
-  const handlePreview = async () => {
+  const handlePreview = useCallback(async () => {
     setError(null);
     setSuccess(null);
     setPlacedOrder(null);
@@ -116,7 +132,13 @@ export function CartPanel({
         setError(err instanceof Error ? err.message : "Failed to preview order.");
       }
     }
-  };
+  }, [token, handleAuthError]);
+
+  useEffect(() => {
+    if (previewRequestKey <= lastPreviewRequestKeyRef.current) return;
+    lastPreviewRequestKeyRef.current = previewRequestKey;
+    void handlePreview();
+  }, [previewRequestKey, handlePreview]);
 
   const handleApprove = async () => {
     if (!preview) return;
@@ -151,6 +173,7 @@ export function CartPanel({
         deliveryAddress.trim() || undefined,
       );
       setPlacedOrder(order);
+      onOrderUpdate?.(order);
       setSuccess(`Order placed successfully: ${order.id}`);
       setPreview(null);
       setApprovalToken(null);
@@ -167,16 +190,29 @@ export function CartPanel({
   };
 
   const handleTrack = async () => {
-    if (!placedOrder) return;
+    if (!placedOrder || tracking) return;
+    trackingAbortRef.current?.abort();
+    const controller = new AbortController();
+    trackingAbortRef.current = controller;
     setTracking(true);
     setError(null);
     try {
-      setPlacedOrder(await orderApi.trackOrder(token, placedOrder.id));
+      await orderApi.streamOrderTracking(
+        token,
+        placedOrder.id,
+        (updatedOrder) => {
+          setPlacedOrder(updatedOrder);
+          onOrderUpdate?.(updatedOrder);
+        },
+        controller.signal,
+      );
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       if (!handleAuthError(err)) {
         setError(err instanceof Error ? err.message : "Could not track this order.");
       }
     } finally {
+      if (trackingAbortRef.current === controller) trackingAbortRef.current = null;
       setTracking(false);
     }
   };
@@ -186,7 +222,10 @@ export function CartPanel({
     setCancelling(true);
     setError(null);
     try {
-      setPlacedOrder(await orderApi.cancelOrder(token, placedOrder.id, "Cancelled by customer"));
+      const updatedOrder = await orderApi.cancelOrder(token, placedOrder.id, "Cancelled by customer");
+      setPlacedOrder(updatedOrder);
+      onOrderUpdate?.(updatedOrder);
+      trackingAbortRef.current?.abort();
       setSuccess(`Order ${placedOrder.id} cancellation request completed.`);
     } catch (err) {
       if (!handleAuthError(err)) {
@@ -209,7 +248,7 @@ export function CartPanel({
   }
 
   const empty = cart.items.length === 0;
-  const canCancel = placedOrder?.status === "CONFIRMED" || placedOrder?.status === "PREPARING";
+  const canCancel = ["PLACED", "ACCEPTED", "CONFIRMED", "PREPARING"].includes(placedOrder?.status ?? "");
   const money = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
 
   return (
@@ -283,8 +322,12 @@ export function CartPanel({
           </div>
           {!preview.withinBudget ? <div className="alert alert-warning" role="alert">This order exceeds your saved budget. Update your cart before placing it.</div> : null}
           <label className="field">
-            <span className="field-label">Delivery address (optional)</span>
-            <input className="input" value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} maxLength={300} placeholder="Enter delivery address" />
+            <span className="field-label">Delivery address</span>
+            <input className="input" required value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} maxLength={300} placeholder="Enter delivery address" />
+            <span className="field-hint">This is where your order will be delivered.</span>
+            <span style={{ color: "var(--charcoal-500)", fontSize: "0.8rem" }}>
+              {deliveryAddress.trim() ? `Delivering to: ${deliveryAddress.trim()}` : "Add a delivery address to continue."}
+            </span>
           </label>
           {preview.requiresHighValueApproval ? (
             <div className="alert alert-warning">
@@ -302,7 +345,7 @@ export function CartPanel({
             type="button"
             className="btn btn-primary"
             onClick={() => void handlePlace()}
-            disabled={placing || !confirmed || !preview.withinBudget || (preview.requiresHighValueApproval && !approvalToken)}
+            disabled={placing || !confirmed || !deliveryAddress.trim() || !preview.withinBudget || (preview.requiresHighValueApproval && !approvalToken)}
           >
             {placing ? "Placing order…" : `Confirm and place order · ${money(preview.totalPaise)}`}
           </button>
@@ -317,7 +360,8 @@ export function CartPanel({
           <div><strong>Status:</strong> {placedOrder.status}</div>
           <div><strong>Amount:</strong> {money(placedOrder.totalPaise)}</div>
           <div><strong>Estimated delivery:</strong> {placedOrder.etaMinutes} min</div>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleTrack()} disabled={tracking}>{tracking ? "Checking…" : "Refresh order status"}</button>
+          {placedOrder.deliveryAddress ? <div><strong>Delivering to:</strong> {placedOrder.deliveryAddress}</div> : null}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleTrack()} disabled={tracking || placedOrder.status === "DELIVERED" || placedOrder.status === "CANCELLED"}>{tracking ? "Live tracking…" : "Track live updates"}</button>
           {canCancel ? <button type="button" className="btn btn-danger-outline btn-sm" onClick={() => void handleCancel()} disabled={cancelling}>{cancelling ? "Cancelling…" : "Cancel order"}</button> : null}
           {placedOrder.events.length > 0 ? (
             <ol style={{ margin: 0, paddingLeft: "1.2rem", fontSize: "0.82rem" }}>

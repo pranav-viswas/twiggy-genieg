@@ -7,11 +7,13 @@ import type { LlmProvider } from "./ai/index.js";
 import { registerMcpRoutes } from "./mcp/index.js";
 import { createBearerAuthHook } from "./plugins/auth.js";
 import { registerErrorHandler } from "./plugins/error-handler.js";
+import { registerAuthRoutes } from "./routes/auth.routes.js";
 import { registerCartRoutes } from "./routes/cart.routes.js";
 import { registerCatalogRoutes } from "./routes/catalog.routes.js";
 import { registerChatRoutes } from "./routes/chat.routes.js";
 import { registerEvalRoutes } from "./routes/eval.routes.js";
 import { registerOrderRoutes } from "./routes/order.routes.js";
+import { registerTrackingRoutes } from "./routes/tracking.routes.js";
 import {
   AuthService,
   CartService,
@@ -83,10 +85,12 @@ export function buildServer(options: BuildServerOptions) {
     timestamp: new Date().toISOString(),
   }));
 
+  registerAuthRoutes(app, authService, bearerAuth);
   registerEvalRoutes(app, authService);
   registerCatalogRoutes(app, catalogService, bearerAuth);
   registerCartRoutes(app, cartService, bearerAuth);
   registerOrderRoutes(app, orderService, bearerAuth);
+  registerTrackingRoutes(app, orderService, bearerAuth);
   registerChatRoutes(app, {
     catalogService,
     cartService,

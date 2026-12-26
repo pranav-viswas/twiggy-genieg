@@ -2,8 +2,13 @@ import type { SupportedCity } from "@twiggy/shared";
 import type { UserProfilePrefs } from "./session";
 import { parseSseBuffer, type ChatSseEvent } from "./sse";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:4000";
+const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+
+if (process.env.NODE_ENV === "production" && !configuredApiUrl) {
+  throw new Error("NEXT_PUBLIC_API_URL must be configured for production builds.");
+}
+
+export const API_BASE_URL = (configuredApiUrl || "http://localhost:4000").replace(/\/+$/, "");
 
 export class ApiClientError extends Error {
   public readonly status: number;
@@ -101,6 +106,65 @@ async function parseErrorResponse(res: Response): Promise<ApiClientError> {
       `Request failed with status ${res.status}.`,
     );
   }
+}
+
+export interface AccountSessionResponse {
+  token: string;
+  expiresAt: string;
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    profile: {
+      diet: UserProfilePrefs["diet"];
+      allergens: string[];
+      city: SupportedCity;
+      budgetPaise: number | null;
+      address: string | null;
+      lat: number | null;
+      lng: number | null;
+    };
+  };
+}
+
+/** Creates a normal customer account and returns a session token plus saved profile. */
+export async function registerAccount(input: {
+  name: string;
+  email: string;
+  password: string;
+  address: string;
+  diet: UserProfilePrefs["diet"];
+  allergens: string[];
+  city: SupportedCity;
+  budget?: number;
+}): Promise<AccountSessionResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return (await res.json()) as AccountSessionResponse;
+}
+
+/** Authenticates a returning customer and creates a new revocable bearer token. */
+export async function loginAccount(email: string, password: string): Promise<AccountSessionResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return (await res.json()) as AccountSessionResponse;
+}
+
+/** Revokes the current customer token server-side. */
+export async function logoutAccount(token: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok && res.status !== 401) throw await parseErrorResponse(res);
 }
 
 /** Creates an isolated evaluation user + Bearer token via POST /api/eval/token. */

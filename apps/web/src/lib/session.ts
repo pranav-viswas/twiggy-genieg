@@ -5,6 +5,7 @@ export interface UserProfilePrefs {
   allergens: string[];
   city: SupportedCity;
   budget?: number;
+  address?: string;
 }
 
 export interface StoredSession {

@@ -5,6 +5,7 @@ type UserRow = {
   id: string;
   email: string | null;
   name: string | null;
+  passwordHash: string | null;
   isEval: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -15,6 +16,7 @@ type UserProfileRow = {
   diet: "veg" | "jain" | "eggetarian" | "nonveg";
   allergens: string[];
   city: string;
+  deliveryAddress: string | null;
   budgetPaise: number | null;
   lat: number | null;
   lng: number | null;
@@ -105,7 +107,7 @@ type OrderRow = {
   restaurantId: string;
   confirmationId: string;
   idempotencyKey: string;
-  status: "CONFIRMED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
+  status: "PLACED" | "ACCEPTED" | "CONFIRMED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
   subtotalPaise: number;
   deliveryFeePaise: number;
   taxPaise: number;
@@ -229,6 +231,9 @@ export function createInMemoryDb(seed?: {
     if (include?.items) {
       result.items = [...orderItems.values()].filter((i) => i.orderId === order.id);
     }
+    if (include?.restaurant) {
+      result.restaurant = restaurants.get(order.restaurantId) ?? null;
+    }
     if (include?.events) {
       result.events = [...orderEvents.values()]
         .filter((e) => e.orderId === order.id)
@@ -239,16 +244,28 @@ export function createInMemoryDb(seed?: {
 
   const client = {
     user: {
+      async findUnique(args: { where: { email?: string; id?: string }; include?: { profile?: boolean } }) {
+        const found = [...users.values()].find((user) =>
+          (args.where.email === undefined || user.email === args.where.email) &&
+          (args.where.id === undefined || user.id === args.where.id),
+        );
+        if (!found) return null;
+        return args.include?.profile ? { ...found, profile: profiles.get(found.id) ?? null } : found;
+      },
       async create(args: { data: Record<string, unknown>; include?: { profile?: boolean } }) {
         const id = crypto.randomUUID();
         const user: UserRow = {
           id,
           email: (args.data.email as string | undefined) ?? null,
           name: (args.data.name as string | undefined) ?? null,
+          passwordHash: (args.data.passwordHash as string | undefined) ?? null,
           isEval: Boolean(args.data.isEval),
           createdAt: now,
           updatedAt: now,
         };
+        if (user.email && [...users.values()].some((existing) => existing.email === user.email)) {
+          throw makeUniqueError();
+        }
         users.set(id, user);
 
         const profileCreate = (args.data.profile as { create?: Record<string, unknown> } | undefined)
@@ -259,6 +276,7 @@ export function createInMemoryDb(seed?: {
             diet: profileCreate.diet as UserProfileRow["diet"],
             allergens: [...((profileCreate.allergens as string[]) ?? [])],
             city: profileCreate.city as string,
+            deliveryAddress: (profileCreate.deliveryAddress as string | null) ?? null,
             budgetPaise: (profileCreate.budgetPaise as number | null) ?? null,
             lat: (profileCreate.lat as number | null) ?? null,
             lng: (profileCreate.lng as number | null) ?? null,
@@ -297,6 +315,22 @@ export function createInMemoryDb(seed?: {
       },
     },
     authToken: {
+      async create(args: { data: Record<string, unknown> }) {
+        const tokenHash = args.data.tokenHash as string;
+        if ([...tokens.values()].some((token) => token.tokenHash === tokenHash)) throw makeUniqueError();
+        const tokenId = crypto.randomUUID();
+        const row: AuthTokenRow = {
+          id: tokenId,
+          userId: args.data.userId as string,
+          tokenHash,
+          label: (args.data.label as string) ?? "eval",
+          expiresAt: args.data.expiresAt as Date,
+          revokedAt: null,
+          createdAt: now,
+        };
+        tokens.set(tokenId, row);
+        return row;
+      },
       async findUnique(args: { where: { tokenHash: string } }) {
         const found = [...tokens.values()].find((t) => t.tokenHash === args.where.tokenHash);
         if (!found) return null;
@@ -504,6 +538,24 @@ export function createInMemoryDb(seed?: {
         if (!found || found.userId !== args.where.userId) return null;
         return attachOrder(found, args.include);
       },
+      async findMany(args: {
+        where?: { userId?: string; status?: { not?: OrderRow["status"] } };
+        orderBy?: { createdAt?: "asc" | "desc" };
+        take?: number;
+        include?: Record<string, unknown>;
+      }) {
+        let rows = [...orders.values()].filter((order) =>
+          (!args.where?.userId || order.userId === args.where.userId) &&
+          (!args.where?.status?.not || order.status !== args.where.status.not),
+        );
+        rows.sort((a, b) =>
+          args.orderBy?.createdAt === "asc"
+            ? a.createdAt.getTime() - b.createdAt.getTime()
+            : b.createdAt.getTime() - a.createdAt.getTime(),
+        );
+        if (args.take !== undefined) rows = rows.slice(0, args.take);
+        return rows.map((order) => attachOrder(order, args.include));
+      },
       async create(args: {
         data: Record<string, unknown>;
         include?: Record<string, unknown>;
@@ -526,7 +578,7 @@ export function createInMemoryDb(seed?: {
           restaurantId: args.data.restaurantId as string,
           confirmationId,
           idempotencyKey,
-          status: (args.data.status as OrderRow["status"]) ?? "CONFIRMED",
+          status: (args.data.status as OrderRow["status"]) ?? "PLACED",
           subtotalPaise: args.data.subtotalPaise as number,
           deliveryFeePaise: args.data.deliveryFeePaise as number,
           taxPaise: (args.data.taxPaise as number) ?? 0,
@@ -566,21 +618,26 @@ export function createInMemoryDb(seed?: {
         where: { id: string };
         data: {
           status?: OrderRow["status"];
-          events?: { create?: { status: OrderEventRow["status"]; note?: string } };
+          events?: { create?: { status: OrderEventRow["status"]; note?: string; createdAt?: Date } | Array<{ status: OrderEventRow["status"]; note?: string; createdAt?: Date }> };
         };
         include?: Record<string, unknown>;
       }) {
         const order = orders.get(args.where.id)!;
         if (args.data.status) order.status = args.data.status;
         if (args.data.events?.create) {
-          const eventId = crypto.randomUUID();
-          orderEvents.set(eventId, {
-            id: eventId,
-            orderId: order.id,
-            status: args.data.events.create.status,
-            note: args.data.events.create.note ?? null,
-            createdAt: new Date(Date.now()),
-          });
+          const newEvents = Array.isArray(args.data.events.create)
+            ? args.data.events.create
+            : [args.data.events.create];
+          for (const event of newEvents) {
+            const eventId = crypto.randomUUID();
+            orderEvents.set(eventId, {
+              id: eventId,
+              orderId: order.id,
+              status: event.status,
+              note: event.note ?? null,
+              createdAt: event.createdAt ?? new Date(Date.now()),
+            });
+          }
         }
         return attachOrder(order, args.include);
       },
