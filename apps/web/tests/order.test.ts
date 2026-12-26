@@ -9,7 +9,7 @@ describe("order API client", () => {
   it("unwraps the order object returned by POST /api/orders", async () => {
     const expectedOrder = {
       id: "ORD-TEST-1",
-      status: "CONFIRMED",
+      status: "PLACED",
       totalPaise: 27_000,
     };
 
