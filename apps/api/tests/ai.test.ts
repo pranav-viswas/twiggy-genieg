@@ -395,7 +395,7 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect(resA.trace[1]!.errorCode).toBe("SAFETY_VIOLATION");
     // High-value order without explicit server approval fails closed
     expect(resA.trace[2]!.isError).toBe(true);
-    expect(resA.trace[2]!.errorCode).toBe("HIGH_VALUE_APPROVAL_REQUIRED");
+    expect(resA.trace[2]!.errorCode).toBe("EXPLICIT_CONFIRMATION_REQUIRED");
 
     // Cross-user isolation: User B cannot place User A's preview
     const providerB = new MockProvider([
