@@ -2,8 +2,13 @@ import type { SupportedCity } from "@twiggy/shared";
 import type { UserProfilePrefs } from "./session";
 import { parseSseBuffer, type ChatSseEvent } from "./sse";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:4000";
+const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+
+if (process.env.NODE_ENV === "production" && !configuredApiUrl) {
+  throw new Error("NEXT_PUBLIC_API_URL must be configured for production builds.");
+}
+
+export const API_BASE_URL = (configuredApiUrl || "http://localhost:4000").replace(/\/+$/, "");
 
 export class ApiClientError extends Error {
   public readonly status: number;
