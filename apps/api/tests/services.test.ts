@@ -469,6 +469,12 @@ describe("Phase 2A Core Domain Services", () => {
     f.advanceMinutes(20);
     const tracked = await f.orderService.trackOrder(authA, orderId);
     expect(tracked.status).toBe("OUT_FOR_DELIVERY");
+    expect(tracked.events.map((event) => event.status)).toEqual([
+      "PLACED",
+      "ACCEPTED",
+      "PREPARING",
+      "OUT_FOR_DELIVERY",
+    ]);
     await expect(f.orderService.cancelOrder(authA, orderId)).rejects.toMatchObject({
       code: "ORDER_NOT_CANCELLABLE",
     });
