@@ -474,3 +474,50 @@ describe("Phase 2A Core Domain Services", () => {
     });
   });
 });
+
+
+describe("M1 customer account registration and login", () => {
+  it("creates isolated customer account, persists a password hash, and authenticates a fresh login", async () => {
+    const fixture = createInMemoryDb();
+    const auth = new AuthService(fixture.db, { defaultTokenTtlHours: 1 });
+    const registration = {
+      name: "Twiggy Test User",
+      email: "Customer@Twiggy.Test",
+      password: "Secure-test-password-123",
+      address: "12 Test Street, Bengaluru",
+      diet: "veg",
+      allergens: ["peanut"],
+      city: "Bengaluru",
+      budget: 500,
+    };
+
+    const created = await auth.registerAccount(registration);
+    expect(created.user.email).toBe("customer@twiggy.test");
+    expect(created.user.name).toBe("Twiggy Test User");
+    expect(created.user.profile.address).toBe("12 Test Street, Bengaluru");
+    expect(created.user.profile.diet).toBe("veg");
+    expect(created.user.profile.allergens).toEqual(["peanut"]);
+
+    const storedUser = [...fixture.stores.users.values()][0]!;
+    expect(storedUser.passwordHash).toMatch(/^scrypt\$/);
+    expect(storedUser.passwordHash).not.toBe(registration.password);
+
+    const authenticated = await auth.verifyBearerToken(created.token);
+    expect(authenticated.userId).toBe(created.user.id);
+    expect(authenticated.isEval).toBe(false);
+    expect(authenticated.profile.address).toBe("12 Test Street, Bengaluru");
+
+    const loggedIn = await auth.loginAccount({
+      email: "CUSTOMER@TWIGGY.TEST",
+      password: registration.password,
+    });
+    expect(loggedIn.user.id).toBe(created.user.id);
+    expect(loggedIn.token).not.toBe(created.token);
+    expect((await auth.verifyBearerToken(loggedIn.token)).userId).toBe(created.user.id);
+
+    await expect(
+      auth.loginAccount({ email: registration.email, password: "wrong-password" }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(auth.registerAccount(registration)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+});
