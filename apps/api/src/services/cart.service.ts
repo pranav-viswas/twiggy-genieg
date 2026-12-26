@@ -15,9 +15,13 @@ export interface CartServiceOptions {
   clock?: ClockFn;
 }
 
+export type CartQuantityMode = "ADD" | "SET";
+
 export interface AddToCartInput {
   dishId: string;
+  /** ADD increments by quantity; SET makes quantity the new absolute quantity (0 removes). */
   quantity: number;
+  quantityMode?: CartQuantityMode;
   /** If true, clears items from a previous restaurant before adding this dish. */
   replaceCart?: boolean;
 }
@@ -265,8 +269,13 @@ export class CartService {
    * single-restaurant, versioning, and confirmation-invalidation checks.
    */
   async addToCart(auth: AuthContext, input: AddToCartInput): Promise<CartViewDto> {
-    if (!Number.isInteger(input.quantity) || input.quantity <= 0 || input.quantity > 50) {
-      throw new DomainError("VALIDATION_ERROR", "quantity must be an integer between 1 and 50.", 400);
+    const quantityMode = input.quantityMode ?? "ADD";
+    if (!Number.isInteger(input.quantity) || input.quantity < 0 || input.quantity > 50 ||
+      (quantityMode === "ADD" && input.quantity === 0)) {
+      throw new DomainError("VALIDATION_ERROR", "quantity must be an integer between 1 and 50 for ADD, or 0 to 50 for SET.", 400);
+    }
+    if (quantityMode === "SET" && input.quantity === 0) {
+      return this.updateItemQuantity(auth, input.dishId, 0);
     }
 
     const cartId = await this.db.$transaction(async (tx) => {
@@ -347,7 +356,7 @@ export class CartService {
       if (existingItem) {
         await tx.cartItem.update({
           where: { id: existingItem.id },
-          data: { quantity: existingItem.quantity + input.quantity },
+          data: { quantity: quantityMode === "SET" ? input.quantity : existingItem.quantity + input.quantity },
         });
       } else {
         await tx.cartItem.create({
