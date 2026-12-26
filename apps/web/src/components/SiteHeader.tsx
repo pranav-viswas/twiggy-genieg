@@ -48,11 +48,14 @@ export function SiteHeader({
             <button type="button" className="btn btn-ghost btn-sm" onClick={onResetSession}>
               Log out
             </button>
-          ) : null}
-          {showWorkspaceLink ? (
-            <Link href="/chat" className="btn btn-primary btn-sm">
-              Open Genie
-            </Link>
+          ) : (
+            <>
+              <Link href="/login" className="btn btn-ghost btn-sm">Log in</Link>
+              <Link href="/onboarding" className="btn btn-primary btn-sm">Create free account</Link>
+            </>
+          )}
+          {showWorkspaceLink && onResetSession ? (
+            <Link href="/chat" className="btn btn-secondary btn-sm">Open Genie</Link>
           ) : null}
         </div>
       </div>
