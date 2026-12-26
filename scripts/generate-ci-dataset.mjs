@@ -8,6 +8,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
+import { log } from "node:console";
 
 const outputDir = path.resolve(
   process.argv[2] ?? "data/ci/twiggy_genie_v1",
@@ -160,6 +162,6 @@ fs.writeFileSync(
   [csvLine(Object.keys(dishes[0])), ...dishes.map((row) => csvLine(Object.values(row)))].join("\n"),
 );
 
-console.log(
+log(
   `Generated CI fixture: ${restaurants.length} restaurants, ${dishes.length} dishes, ${intents.length} intents at ${outputDir}`,
 );
