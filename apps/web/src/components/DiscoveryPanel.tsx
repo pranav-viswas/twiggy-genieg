@@ -268,8 +268,9 @@ export function DiscoveryPanel({
         </div>
       ) : null}
 
+      {cartError ? <div className="alert alert-error" role="alert">{cartError}</div> : null}
       {!loadingList && restaurants.length > 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
           {restaurants.slice(0, 12).map((r) => (
             <div key={r.id} className="restaurant-card">
               <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
@@ -279,32 +280,48 @@ export function DiscoveryPanel({
                   {r.rating.toFixed(1)}
                 </span>
               </div>
-
               <div style={{ fontSize: "0.82rem", color: "var(--charcoal-500)" }}>
                 {r.cuisine} · <Clock size={12} style={{ verticalAlign: "-2px" }} /> {r.etaMinutes}{" "}
-                min · {r.matchingDishCount} safe dishes
+                min · {r.matchingDishCount} matching dishes
               </div>
-
               {r.sampleSafeDishes.length > 0 ? (
-                <div style={{ fontSize: "0.8rem", color: "var(--charcoal-700)" }}>
-                  Top: {r.sampleSafeDishes[0]!.name} (₹{r.sampleSafeDishes[0]!.priceRupees}, total{" "}
-                  {formatRupeesFromPaise(r.sampleSafeDishes[0]!.totalWithDeliveryPaise)})
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", marginTop: "0.55rem" }}>
+                  <strong style={{ fontSize: "0.8rem" }}>Matching dishes</strong>
+                  {r.sampleSafeDishes.map((dish) => (
+                    <div key={dish.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", paddingTop: "0.45rem", borderTop: "1px solid var(--border-soft)" }}>
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: "0.83rem" }}>{dish.name}</strong>
+                        <span style={{ display: "block", color: "var(--charcoal-500)", fontSize: "0.75rem" }}>
+                          {dish.spiceLevel}/5 spice · {dish.etaMinutes} min · {formatRupeesFromPaise(dish.totalWithDeliveryPaise)} incl. delivery
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => void handleAddToCart(dish.id)}
+                        disabled={!r.isOpen || !dish.isAvailable || !dish.safety.safe || !dish.withinBudget || addingDishId !== null}
+                        aria-label={"Add " + dish.name + " from " + r.name + " to cart"}
+                      >
+                        {addingDishId === dish.id ? <Loader2 size={13} className="spin" /> : <ShoppingCart size={13} />}
+                        {addingDishId === dish.id ? "Adding…" : addedDishId === dish.id ? "Added" : "Add"}
+                      </button>
+                    </div>
+                  ))}
                 </div>
               ) : null}
-
-              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.15rem" }}>
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.55rem" }}>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() => onSelectRestaurant(r.id)}
                 >
-                  View menu
+                  View full menu
                 </button>
               </div>
             </div>
           ))}
         </div>
-      ) : null}
+      ) : null}}
     </aside>
   );
 }
