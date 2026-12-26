@@ -17,6 +17,9 @@ function buildFixture() {
   const advanceMinutes = (mins: number) => {
     currentTime = new Date(currentTime.getTime() + mins * 60_000);
   };
+  const advanceSeconds = (seconds: number) => {
+    currentTime = new Date(currentTime.getTime() + seconds * 1_000);
+  };
 
   const fixture = createInMemoryDb({
     restaurants: [
@@ -185,6 +188,7 @@ function buildFixture() {
     cartService,
     orderService,
     advanceMinutes,
+    advanceSeconds,
   };
 }
 
@@ -465,8 +469,8 @@ describe("Phase 2A Core Domain Services", () => {
       code: "NOT_FOUND",
     });
 
-    // Track advances status after 20 min -> OUT_FOR_DELIVERY (not cancellable)
-    f.advanceMinutes(20);
+    // Track advances through the simulated lifecycle after 25 seconds -> OUT_FOR_DELIVERY.
+    f.advanceSeconds(25);
     const tracked = await f.orderService.trackOrder(authA, orderId);
     expect(tracked.status).toBe("OUT_FOR_DELIVERY");
     expect(tracked.events.map((event) => event.status)).toEqual([
