@@ -91,7 +91,7 @@ export default function LandingPage() {
 
               <div className="hero-cta-row">
                 <Link href="/onboarding" className="btn btn-primary btn-lg">
-                  Set dining profile
+                  Create free account
                   <ArrowRight size={17} />
                 </Link>
                 <Link href="/chat" className="btn btn-secondary btn-lg">
