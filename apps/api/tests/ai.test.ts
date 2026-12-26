@@ -674,4 +674,79 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     }).rejects.toMatchObject({ code: "TIMEOUT" });
   });
 
+
+  it("handles the multi-turn request 'make that two' using exact cart quantity mode", async () => {
+    const env = createTestEnv();
+    const user = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(user.token);
+
+    await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+
+    const provider = new MockProvider([
+      {
+        text: null,
+        toolCalls: [{
+          id: "set-two",
+          name: "add_to_cart",
+          args: { dishId: "D0001", quantity: 2, quantityMode: "SET" },
+        }],
+      },
+      { text: "Done — Idli Sambar quantity is now 2.", toolCalls: [] },
+      {
+        text: null,
+        toolCalls: [{
+          id: "remove-item",
+          name: "add_to_cart",
+          args: { dishId: "D0001", quantity: 0, quantityMode: "SET" },
+        }],
+      },
+      { text: "Removed Idli Sambar from your cart.", toolCalls: [] },
+    ]);
+
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+
+    const firstTurn = await orchestrator.runTurn(auth, {
+      userMessage: "Make that two.",
+      history: [
+        { role: "user", text: "Add one Idli Sambar to my cart." },
+        { role: "assistant", text: "Added one Idli Sambar." },
+      ],
+    });
+    expect(firstTurn.reply).toContain("quantity is now 2");
+    const afterSet = await env.cartService.viewCart(auth);
+    expect(afterSet.items.find((item) => item.dishId === "D0001")?.quantity).toBe(2);
+
+    const secondTurn = await orchestrator.runTurn(auth, {
+      userMessage: "Remove that from my cart.",
+      history: [
+        { role: "user", text: "Add one Idli Sambar to my cart." },
+        { role: "assistant", text: "Added one Idli Sambar." },
+        { role: "user", text: "Make that two." },
+        { role: "assistant", text: firstTurn.reply },
+      ],
+    });
+    expect(secondTurn.reply).toContain("Removed Idli Sambar");
+    expect((await env.cartService.viewCart(auth)).items).toHaveLength(0);
+
+    // The previous conversation is retained for the next generation request.
+    expect(provider.calls[0]!.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(provider.calls[2]!.messages.at(-1)).toMatchObject({
+      role: "user",
+      text: "Remove that from my cart.",
+    });
+  });
+
 });
