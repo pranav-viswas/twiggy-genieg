@@ -56,6 +56,7 @@ export default function ChatWorkspacePage() {
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [cartRefreshKey, setCartRefreshKey] = useState(0);
+  const [previewRequestKey, setPreviewRequestKey] = useState(0);
 
   const [selectedMenu, setSelectedMenu] = useState<RestaurantMenuResponse | null>(null);
   const [loadingMenu, setLoadingMenu] = useState(false);
@@ -215,6 +216,8 @@ export default function ChatWorkspacePage() {
                     });
                   } else if (event.toolName === "add_to_cart" || event.toolName === "view_cart") {
                     setCartRefreshKey((value) => value + 1);
+                  } else if (event.toolName === "preview_order") {
+                    setPreviewRequestKey((value) => value + 1);
                   } else if (event.toolName === "get_menu") {
                     const rid = event.summary.restaurantId;
                     if (typeof rid === "string") {
@@ -517,6 +520,7 @@ export default function ChatWorkspacePage() {
           <CartPanel
             token={session.token}
             refreshKey={cartRefreshKey}
+            previewRequestKey={previewRequestKey}
             defaultDeliveryAddress={session.profile.address ?? ""}
             onOrderUpdate={handleOrderUpdate}
             onUnauthorized={() => {
