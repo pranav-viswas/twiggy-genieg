@@ -314,59 +314,76 @@ export class GeminiProvider implements LlmProvider {
       return;
     }
 
-    if (input.signal?.aborted) {
-      return;
-    }
+    if (input.signal?.aborted) return;
 
     const timeoutMs = input.timeoutMs ?? this.defaultTimeoutMs;
     const contents = toGeminiContents(input.messages);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-    }, timeoutMs);
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    let abortHandler: (() => void) | undefined;
+    let iterator: AsyncIterator<GeminiStreamChunkLike> | undefined;
+
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(
+          new LlmProviderError(
+            "TIMEOUT",
+            "Gemini stream timed out after " + timeoutMs + "ms.",
+            this.name,
+            true,
+          ),
+        );
+      }, timeoutMs);
+    });
+
+    const abortPromise: Promise<never> = input.signal
+      ? new Promise<never>((_resolve, reject) => {
+          abortHandler = () => reject(new Error("Gemini request aborted."));
+          if (input.signal?.aborted) {
+            abortHandler();
+          } else {
+            input.signal?.addEventListener("abort", abortHandler, { once: true });
+          }
+        })
+      : new Promise<never>(() => undefined);
 
     try {
-      const stream = await this.client.models.generateContentStream({
-        model: this.model,
-        contents,
-        config: {
-          systemInstruction: input.systemInstruction,
-          tools:
-            input.tools.length > 0
-              ? [
-                  {
-                    functionDeclarations: input.tools.map((tool) => ({
-                      name: tool.name,
-                      description: tool.description,
-                      parametersJsonSchema: tool.parametersJsonSchema,
-                    })),
-                  },
-                ]
-              : undefined,
-        },
-      });
+      const stream = await Promise.race([
+        this.client.models.generateContentStream!({
+          model: this.model,
+          contents,
+          config: {
+            systemInstruction: input.systemInstruction,
+            tools:
+              input.tools.length > 0
+                ? [
+                    {
+                      functionDeclarations: input.tools.map((tool) => ({
+                        name: tool.name,
+                        description: tool.description,
+                        parametersJsonSchema: tool.parametersJsonSchema,
+                      })),
+                    },
+                  ]
+                : undefined,
+          },
+        }),
+        timeoutPromise,
+        abortPromise,
+      ]);
 
+      iterator = stream[Symbol.asyncIterator]();
       let finishReason: string | undefined;
       let usage: LlmTokenUsage | undefined;
 
-      for await (const chunk of stream) {
-        if (input.signal?.aborted) {
-          return;
-        }
-        if (timedOut) {
-          throw new LlmProviderError(
-            "TIMEOUT",
-            `Gemini stream timed out after ${timeoutMs}ms.`,
-            this.name,
-            true,
-          );
-        }
+      while (true) {
+        const next = await Promise.race([iterator.next(), timeoutPromise, abortPromise]);
+        if (next.done) break;
 
+        const chunk = next.value;
         usage = normalizeUsage(chunk.usageMetadata) ?? usage;
+
         const candidate = chunk.candidates?.[0];
-        if (candidate?.finishReason) {
-          finishReason = candidate.finishReason;
-        }
+        if (candidate?.finishReason) finishReason = candidate.finishReason;
 
         const parts = candidate?.content?.parts;
         if (parts && parts.length > 0) {
@@ -417,7 +434,13 @@ export class GeminiProvider implements LlmProvider {
       if (input.signal?.aborted) return;
       throw mapProviderError(err, this.name);
     } finally {
-      clearTimeout(timer);
+      if (timeoutId) clearTimeout(timeoutId);
+      if (input.signal && abortHandler) {
+        input.signal.removeEventListener("abort", abortHandler);
+      }
+      if (iterator?.return) {
+        void Promise.resolve(iterator.return()).catch(() => undefined);
+      }
     }
   }
 }
