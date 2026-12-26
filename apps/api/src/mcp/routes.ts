@@ -152,7 +152,7 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDependenci
         return;
       }
 
-      let sessionEntry: McpSessionEntry | undefined;
+      // The callback closes over this variable before transport initialization completes.\n      // eslint-disable-next-line prefer-const\n      let sessionEntry: McpSessionEntry | undefined;
 
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => crypto.randomUUID(),
