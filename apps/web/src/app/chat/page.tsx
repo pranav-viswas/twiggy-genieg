@@ -53,6 +53,7 @@ export default function ChatWorkspacePage() {
   const [exactMissMessage, setExactMissMessage] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
+  const [cartRefreshKey, setCartRefreshKey] = useState(0);
 
   const [selectedMenu, setSelectedMenu] = useState<RestaurantMenuResponse | null>(null);
   const [loadingMenu, setLoadingMenu] = useState(false);
@@ -469,6 +470,8 @@ export default function ChatWorkspacePage() {
           {/* Right: Live Restaurant & Menu Discovery */}
           <DiscoveryPanel
             city={session.profile.city}
+            token={session.token}
+            onCartChanged={() => setCartRefreshKey((value) => value + 1)}
             restaurants={restaurants}
             exactMissMessage={exactMissMessage}
             loadingList={loadingList}
@@ -485,6 +488,7 @@ export default function ChatWorkspacePage() {
           />
           <CartPanel
             token={session.token}
+            refreshKey={cartRefreshKey}
             onUnauthorized={() => {
               abortRef.current?.abort();
               abortRef.current = null;
