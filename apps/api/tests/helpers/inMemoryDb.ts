@@ -5,6 +5,7 @@ type UserRow = {
   id: string;
   email: string | null;
   name: string | null;
+  passwordHash: string | null;
   isEval: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -15,6 +16,7 @@ type UserProfileRow = {
   diet: "veg" | "jain" | "eggetarian" | "nonveg";
   allergens: string[];
   city: string;
+  deliveryAddress: string | null;
   budgetPaise: number | null;
   lat: number | null;
   lng: number | null;
@@ -239,16 +241,28 @@ export function createInMemoryDb(seed?: {
 
   const client = {
     user: {
+      async findUnique(args: { where: { email?: string; id?: string }; include?: { profile?: boolean } }) {
+        const found = [...users.values()].find((user) =>
+          (args.where.email === undefined || user.email === args.where.email) &&
+          (args.where.id === undefined || user.id === args.where.id),
+        );
+        if (!found) return null;
+        return args.include?.profile ? { ...found, profile: profiles.get(found.id) ?? null } : found;
+      },
       async create(args: { data: Record<string, unknown>; include?: { profile?: boolean } }) {
         const id = crypto.randomUUID();
         const user: UserRow = {
           id,
           email: (args.data.email as string | undefined) ?? null,
           name: (args.data.name as string | undefined) ?? null,
+          passwordHash: (args.data.passwordHash as string | undefined) ?? null,
           isEval: Boolean(args.data.isEval),
           createdAt: now,
           updatedAt: now,
         };
+        if (user.email && [...users.values()].some((existing) => existing.email === user.email)) {
+          throw makeUniqueError();
+        }
         users.set(id, user);
 
         const profileCreate = (args.data.profile as { create?: Record<string, unknown> } | undefined)
@@ -259,6 +273,7 @@ export function createInMemoryDb(seed?: {
             diet: profileCreate.diet as UserProfileRow["diet"],
             allergens: [...((profileCreate.allergens as string[]) ?? [])],
             city: profileCreate.city as string,
+            deliveryAddress: (profileCreate.deliveryAddress as string | null) ?? null,
             budgetPaise: (profileCreate.budgetPaise as number | null) ?? null,
             lat: (profileCreate.lat as number | null) ?? null,
             lng: (profileCreate.lng as number | null) ?? null,
@@ -297,6 +312,22 @@ export function createInMemoryDb(seed?: {
       },
     },
     authToken: {
+      async create(args: { data: Record<string, unknown> }) {
+        const tokenHash = args.data.tokenHash as string;
+        if ([...tokens.values()].some((token) => token.tokenHash === tokenHash)) throw makeUniqueError();
+        const tokenId = crypto.randomUUID();
+        const row: AuthTokenRow = {
+          id: tokenId,
+          userId: args.data.userId as string,
+          tokenHash,
+          label: (args.data.label as string) ?? "eval",
+          expiresAt: args.data.expiresAt as Date,
+          revokedAt: null,
+          createdAt: now,
+        };
+        tokens.set(tokenId, row);
+        return row;
+      },
       async findUnique(args: { where: { tokenHash: string } }) {
         const found = [...tokens.values()].find((t) => t.tokenHash === args.where.tokenHash);
         if (!found) return null;
