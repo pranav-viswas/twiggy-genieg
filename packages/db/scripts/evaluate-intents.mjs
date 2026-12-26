@@ -258,11 +258,13 @@ function evaluate(intent, expected, chat, verification) {
     check("provider_error", false, providerError);
   }
 
+  const completeEvent = events.find((event) => event.type === "message_complete");
   return {
     intentId: intent.id,
     text: intent.text,
     expected,
     reply: chat.reply,
+    usage: completeEvent && completeEvent.usage ? completeEvent.usage : null,
     toolNames,
     toolCalls: starts.length,
     toolErrors: errors.map((event) => ({ toolName: event.toolName, errorCode: event.errorCode })),
@@ -346,6 +348,15 @@ async function main() {
     safetyViolations,
     averageToolCalls: Number((outcomes.reduce((sum, item) => sum + (item.toolCalls || 0), 0) / Math.max(1, outcomes.length)).toFixed(2)),
     averageLatencyMs: Math.round(outcomes.reduce((sum, item) => sum + (item.latencyMs || item.elapsedMs || 0), 0) / Math.max(1, outcomes.length)),
+    tokenUsage: outcomes.reduce((total, item) => {
+      if (!item.usage) return total;
+      return {
+        promptTokens: total.promptTokens + item.usage.promptTokens,
+        completionTokens: total.completionTokens + item.usage.completionTokens,
+        totalTokens: total.totalTokens + item.usage.totalTokens,
+        intentsWithUsage: total.intentsWithUsage + 1,
+      };
+    }, { promptTokens: 0, completionTokens: 0, totalTokens: 0, intentsWithUsage: 0 }),
     cost: {
       status: "unavailable",
       explanation: "The current chat SSE contract does not expose Gemini usage metadata. Token usage and monetary cost are not guessed.",
@@ -375,11 +386,18 @@ async function main() {
     "- Safety violations: " + report.safetyViolations,
     "- Average tool calls: " + report.averageToolCalls,
     "- Average latency: " + report.averageLatencyMs + " ms",
-    "- Cost: unavailable until the API emits provider usage metadata.",
+    "- Token usage (prompt/completion/total): " + report.tokenUsage.promptTokens + " / " + report.tokenUsage.completionTokens + " / " + report.tokenUsage.totalTokens,
+    "- Intents with token usage metadata: " + report.tokenUsage.intentsWithUsage + "/" + report.evaluatedIntents,
+    "- Cost: unavailable until the configured Gemini model and exact provider pricing are verified.",
     "",
-    "| Intent | Result | Tool calls | Latency | Failed checks |",
-    "|---:|:---:|---:|---:|---|",
-    ...tableRows,
+    "| Intent | Result | Tool calls | Latency | Tokens | Failed checks |",
+    "|---:|:---:|---:|---:|---:|---|",
+    ...outcomes.map((item) =>
+      "| " + item.intentId + " | " + (item.passed ? "PASS" : "FAIL") +
+      " | " + (item.toolCalls || 0) + " | " + (item.latencyMs || "—") +
+      " ms | " + (item.usage ? item.usage.totalTokens : "—") +
+      " | " + ((item.failures || []).join(", ") || "—") + " |",
+    ),
     "",
   ].join("\n");
   fs.writeFileSync(markdownPath, markdown);
