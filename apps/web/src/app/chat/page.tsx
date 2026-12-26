@@ -12,6 +12,7 @@ import {
   fetchRestaurantMenu,
   searchRestaurants,
   streamChatTurn,
+  logoutAccount,
   type RestaurantMenuResponse,
   type RestaurantSearchItem,
 } from "@/lib/api";
@@ -122,6 +123,7 @@ export default function ChatWorkspacePage() {
   }, [messages]);
 
   const handleResetSession = () => {
+    if (session?.token) void logoutAccount(session.token).catch(() => undefined);
     abortRef.current?.abort();
     abortRef.current = null;
     clearSession();
