@@ -9,12 +9,14 @@ export function CartPanel({
   token,
   onUnauthorized,
   refreshKey = 0,
+  previewRequestKey = 0,
   defaultDeliveryAddress = "",
   onOrderUpdate,
 }: {
   token: string;
   onUnauthorized: () => void;
   refreshKey?: number;
+  previewRequestKey?: number;
   defaultDeliveryAddress?: string;
   onOrderUpdate?: (order: orderApi.OrderDto) => void;
 }) {
@@ -34,6 +36,7 @@ export function CartPanel({
   const [cancelling, setCancelling] = useState(false);
   const unauthorizedRef = useRef(false);
   const trackingAbortRef = useRef<AbortController | null>(null);
+  const lastPreviewRequestKeyRef = useRef(0);
 
   useEffect(() => () => {
     trackingAbortRef.current?.abort();
@@ -79,6 +82,12 @@ export function CartPanel({
     void refresh();
   }, [refresh, refreshKey]);
 
+  useEffect(() => {
+    if (previewRequestKey <= lastPreviewRequestKeyRef.current) return;
+    lastPreviewRequestKeyRef.current = previewRequestKey;
+    void handlePreview();
+  }, [previewRequestKey, handlePreview]);
+
   const mutate = useCallback(
     async (fn: () => Promise<cartApi.CartViewDto>) => {
       setMutating(true);
@@ -114,7 +123,7 @@ export function CartPanel({
     void mutate(() => cartApi.clearCart(token));
   };
 
-  const handlePreview = async () => {
+  const handlePreview = useCallback(async () => {
     setError(null);
     setSuccess(null);
     setPlacedOrder(null);
@@ -129,7 +138,7 @@ export function CartPanel({
         setError(err instanceof Error ? err.message : "Failed to preview order.");
       }
     }
-  };
+  }, [token, handleAuthError]);
 
   const handleApprove = async () => {
     if (!preview) return;
