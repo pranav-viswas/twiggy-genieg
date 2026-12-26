@@ -4,7 +4,7 @@
 
 Twiggy Genie separates probabilistic language understanding from deterministic commerce execution.
 
-<CodeBlock language="mermaid">
+```mermaid
 flowchart LR
   Browser[Next.js browser app]
   API[Fastify API]
@@ -23,7 +23,7 @@ flowchart LR
   MCP -->|8 authenticated tools| Domain
   Domain --> DB
   DB --> Data
-</CodeBlock>
+```
 
 ### Components
 
@@ -84,7 +84,7 @@ sequenceDiagram
   G-->>A: Follow-up text or tool call
   A-->>W: SSE text_delta / tool_start / tool_result / tool_error
   W-->>U: Streamed reply + visible execution trace
-</CodeBlock>
+```
 
 The model never writes directly to the database. It proposes tool calls; the orchestrator validates each proposal and dispatches only the eight registered commerce tools. Tool results are serialized as untrusted data before being returned to Gemini. Client-supplied tool messages are removed from conversation history.
 
@@ -111,7 +111,7 @@ stateDiagram-v2
   Previewed --> ReadyToConfirm: Total <= INR 2,000
   ReadyToConfirm --> Placed: User presses Confirm
   Placed --> [*]
-</CodeBlock>
+```
 
 The preview response includes itemized prices, subtotal, delivery charge, GST, total, ETA, and an expiring confirmation ID. That confirmation is tied to the authenticated user, current cart version, and exact total. Placement revalidates menu/restaurant state and all safety rules inside a database transaction, consumes the confirmation, snapshots order items, and uses an idempotency key.
 
