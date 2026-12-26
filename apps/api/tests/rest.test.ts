@@ -487,7 +487,7 @@ describe("Phase 2B Fastify REST API (inject)", () => {
       ).statusCode,
     ).toBe(404);
 
-    // Track and cancel by User A -> succeeds while CONFIRMED
+    // Track and cancel by User A -> succeeds while PLACED
     const track = await s.app.inject({
       method: "GET",
       url: `/api/orders/${orderId}`,
