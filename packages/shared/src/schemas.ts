@@ -80,3 +80,27 @@ export const rawIntentSchema = z.object({
   text: z.string().min(1),
   expect: z.record(z.string(), z.unknown()),
 });
+
+/** Standard password-based customer account creation (separate from isolated eval users). */
+export const accountRegistrationSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
+  password: z.string().min(12).max(128),
+  address: z.string().trim().min(5).max(300),
+  diet: userDietSchema,
+  allergens: z
+    .array(z.string().trim().min(1).max(64))
+    .default([])
+    .transform((list) => [...new Set(list.map((value) => value.toLowerCase()))]),
+  city: citySchema,
+  budget: z.number().positive().finite().optional(),
+}).strict();
+
+export type AccountRegistration = z.infer<typeof accountRegistrationSchema>;
+
+export const accountLoginSchema = z.object({
+  email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
+  password: z.string().min(1).max(128),
+}).strict();
+
+export type AccountLogin = z.infer<typeof accountLoginSchema>;
