@@ -82,12 +82,6 @@ export function CartPanel({
     void refresh();
   }, [refresh, refreshKey]);
 
-  useEffect(() => {
-    if (previewRequestKey <= lastPreviewRequestKeyRef.current) return;
-    lastPreviewRequestKeyRef.current = previewRequestKey;
-    void handlePreview();
-  }, [previewRequestKey, handlePreview]);
-
   const mutate = useCallback(
     async (fn: () => Promise<cartApi.CartViewDto>) => {
       setMutating(true);
@@ -139,6 +133,12 @@ export function CartPanel({
       }
     }
   }, [token, handleAuthError]);
+
+  useEffect(() => {
+    if (previewRequestKey <= lastPreviewRequestKeyRef.current) return;
+    lastPreviewRequestKeyRef.current = previewRequestKey;
+    void handlePreview();
+  }, [previewRequestKey, handlePreview]);
 
   const handleApprove = async () => {
     if (!preview) return;
