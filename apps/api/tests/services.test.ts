@@ -572,3 +572,37 @@ describe("G2 user-scoped order preference memory", () => {
     expect(otherUserMemory.favoriteDishes).toEqual([]);
   });
 });
+
+
+describe("M2 multi-turn cart quantity edits", () => {
+  it("supports additive quantities, exact SET quantities, and SET zero removal", async () => {
+    const f = buildFixture();
+    const user = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await f.authService.verifyBearerToken(user.token);
+
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    let cart = await f.cartService.viewCart(auth);
+    expect(cart.items.find((item) => item.dishId === "D0001")?.quantity).toBe(2);
+
+    await f.cartService.addToCart(auth, {
+      dishId: "D0001",
+      quantity: 2,
+      quantityMode: "SET",
+    });
+    cart = await f.cartService.viewCart(auth);
+    expect(cart.items.find((item) => item.dishId === "D0001")?.quantity).toBe(2);
+
+    await f.cartService.addToCart(auth, {
+      dishId: "D0001",
+      quantity: 0,
+      quantityMode: "SET",
+    });
+    cart = await f.cartService.viewCart(auth);
+    expect(cart.items).toHaveLength(0);
+  });
+});
