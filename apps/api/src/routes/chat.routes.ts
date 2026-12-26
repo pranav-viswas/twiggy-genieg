@@ -153,8 +153,6 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
         "X-Accel-Buffering": "no",
-        "Access-Control-Allow-Origin": request.headers.origin ?? "*",
-        "Access-Control-Allow-Credentials": "true",
       });
       if (typeof rawRes.flushHeaders === "function") {
         rawRes.flushHeaders();
