@@ -617,4 +617,39 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     });
   });
 
+
+  it("includes provider token usage in the completed chat SSE event", async () => {
+    const env = createTestEnv();
+    const created = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(created.token);
+    const provider: LlmProvider = {
+      name: "usage-mock",
+      async generate() {
+        return { text: "Hello", toolCalls: [], usage: { promptTokens: 80, completionTokens: 20, totalTokens: 100 } };
+      },
+      async *generateStream() {
+        yield { type: "text_delta", delta: "Hello" };
+        yield { type: "done", usage: { promptTokens: 80, completionTokens: 20, totalTokens: 100 } };
+      },
+    };
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+    const events = [];
+    for await (const event of orchestrator.runTurnStream(auth, { userMessage: "hello" })) {
+      events.push(event);
+    }
+    expect(events.at(-1)).toMatchObject({
+      type: "message_complete",
+      usage: { promptTokens: 80, completionTokens: 20, totalTokens: 100 },
+    });
+  });
+
 });
