@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Send, Sparkles, Square } from "lucide-react";
 import { DiscoveryPanel } from "@/components/DiscoveryPanel";
 import { CartPanel } from "@/components/CartPanel";
+import type { OrderDto } from "@/lib/order";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ToolTraceCard, type UiToolTrace } from "@/components/ToolTraceCard";
 import {
@@ -296,6 +297,30 @@ export default function ChatWorkspacePage() {
     }
   };
 
+  const handleOrderUpdate = (order: OrderDto) => {
+    const messageId = `order-${order.id}-${order.status}`;
+    const labels: Record<string, string> = {
+      PLACED: "Order placed. The restaurant has received it.",
+      ACCEPTED: "The restaurant accepted your order.",
+      CONFIRMED: "Your order is confirmed.",
+      PREPARING: "Your food is being prepared.",
+      OUT_FOR_DELIVERY: "Your order is out for delivery.",
+      DELIVERED: "Your order has been delivered.",
+      CANCELLED: "Your order was cancelled.",
+    };
+    setMessages((previous) => {
+      if (previous.some((message) => message.id === messageId)) return previous;
+      return [
+        ...previous,
+        {
+          id: messageId,
+          role: "assistant",
+          content: `Live order update · ${order.id}: ${labels[order.status] ?? order.status}`,
+        },
+      ];
+    });
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void sendMessage(input);
@@ -492,12 +517,14 @@ export default function ChatWorkspacePage() {
           <CartPanel
             token={session.token}
             refreshKey={cartRefreshKey}
+            defaultDeliveryAddress={session.profile.address ?? ""}
+            onOrderUpdate={handleOrderUpdate}
             onUnauthorized={() => {
               abortRef.current?.abort();
               abortRef.current = null;
               clearSession();
               setSession(null);
-              router.replace("/onboarding");
+              router.replace("/login");
             }}
           />
         </div>
