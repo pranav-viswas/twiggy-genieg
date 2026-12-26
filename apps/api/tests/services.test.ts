@@ -509,7 +509,7 @@ describe("M1 customer account registration and login", () => {
     expect(created.user.profile.allergens).toEqual(["peanut"]);
 
     const storedUser = [...fixture.stores.users.values()][0]!;
-    expect(storedUser.passwordHash).toMatch(/^scrypt\$/);
+    expect(storedUser.passwordHash).toMatch(/^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/i);
     expect(storedUser.passwordHash).not.toBe(registration.password);
 
     const authenticated = await auth.verifyBearerToken(created.token);
