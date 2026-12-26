@@ -370,11 +370,6 @@ async function main() {
   const markdownPath = path.join(outputDir, "eval-" + stamp + ".md");
   fs.writeFileSync(jsonPath, JSON.stringify(report, null, 2) + "\n");
 
-  const tableRows = outcomes.map((item) =>
-    "| " + item.intentId + " | " + (item.passed ? "PASS" : "FAIL") +
-    " | " + (item.toolCalls || 0) + " | " + (item.latencyMs || "—") +
-    " ms | " + ((item.failures || []).join(", ") || "—") + " |",
-  );
   const markdown = [
     "# Twiggy Genie Intent Evaluation",
     "",
