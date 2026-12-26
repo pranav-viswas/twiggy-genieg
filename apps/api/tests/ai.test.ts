@@ -5,6 +5,7 @@ import {
   LlmProviderError,
   toGeminiContents,
   type GeminiClientLike,
+  type GeminiStreamChunkLike,
   type LlmGenerateInput,
   type LlmGenerateOutput,
   type LlmProvider,
@@ -16,6 +17,8 @@ import {
   OrderService,
 } from "../src/services/index.js";
 import { createInMemoryDb } from "./helpers/inMemoryDb.js";
+import type { ChatStreamEvent } from "../src/ai/types.js";
+import { enforceExplicitSearchConstraints } from "../src/ai/search-constraints.js";
 
 const APPROVAL_SECRET = "test-ai-hmac-approval-secret-32-bytes!!";
 
@@ -121,6 +124,94 @@ class MockProvider implements LlmProvider {
   }
 }
 
+describe("Deterministic user search-constraint guard", () => {
+  it("extracts spicy, final-budget and delivery-time constraints from natural language", () => {
+    expect(
+      enforceExplicitSearchConstraints(
+        "Something spicy under ₹300 that arrives in 30 minutes",
+        {},
+      ),
+    ).toEqual({
+      minSpiceLevel: 3,
+      maxBudgetRupees: 300,
+      maxEtaMinutes: 30,
+    });
+  });
+
+  it("keeps stricter model-selected filters and never loosens the user's request", () => {
+    expect(
+      enforceExplicitSearchConstraints("Very spicy food under ₹300 within 25 minutes", {
+        minSpiceLevel: 3,
+        maxBudgetRupees: 250,
+        maxEtaMinutes: 20,
+      }),
+    ).toEqual({
+      minSpiceLevel: 4,
+      maxBudgetRupees: 250,
+      maxEtaMinutes: 20,
+    });
+  });
+
+  it("extracts minimum restaurant rating and never weakens stricter model filters", () => {
+    expect(enforceExplicitSearchConstraints("Find restaurants rated 4.5+ with spicy food", {})).toEqual({
+      minRating: 4.5,
+      minSpiceLevel: 3,
+    });
+    expect(enforceExplicitSearchConstraints("Show places with at least 4.2 stars", {
+      minRating: 4.7,
+    })).toEqual({ minRating: 4.7 });
+  });
+
+  it("does not mistake a delivery-time number for a rupee budget", () => {
+    expect(enforceExplicitSearchConstraints("Food within 30 minutes", {})).toEqual({
+      maxEtaMinutes: 30,
+    });
+  });
+
+  it("makes the normalized constraints visible in streamed search tool traces", async () => {
+    const env = createTestEnv();
+    const created = await env.authService.createEvalUserAndToken({
+      diet: "nonveg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500,
+    });
+    const auth = await env.authService.verifyBearerToken(created.token);
+    const provider = new MockProvider([
+      {
+        text: null,
+        toolCalls: [{ id: "search-constraints", name: "search_restaurants", args: {} }],
+      },
+      { text: "I could not find a matching dish.", toolCalls: [] },
+    ]);
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+    const events: ChatStreamEvent[] = [];
+    for await (const event of orchestrator.runTurnStream(auth, {
+      userMessage: "Something spicy under ₹300 that arrives in 30 minutes",
+    })) {
+      events.push(event);
+    }
+
+    const searchStart = events.find(
+      (event): event is Extract<ChatStreamEvent, { type: "tool_start" }> =>
+        event.type === "tool_start" && event.toolName === "search_restaurants",
+    );
+    expect(searchStart).toMatchObject({
+      type: "tool_start",
+      args: {
+        minSpiceLevel: 3,
+        maxBudgetRupees: 300,
+        maxEtaMinutes: 30,
+      },
+    });
+  });
+});
+
 describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
   it("fails cleanly when GEMINI_API_KEY is missing and accepts injected mock client", async () => {
     const prevKey = process.env.GEMINI_API_KEY;
@@ -183,6 +274,59 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
         messages: [{ role: "user", text: "hi" }],
         tools: [],
       }),
+    ).rejects.toMatchObject({ code: "TIMEOUT", retryable: true });
+  });
+
+  it("times out when Gemini streaming never opens or stops yielding chunks", async () => {
+    const input: LlmGenerateInput = {
+      systemInstruction: "sys",
+      messages: [{ role: "user", text: "hi" }],
+      tools: [],
+    };
+
+    const neverOpeningClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(
+          () => new Promise<AsyncIterable<GeminiStreamChunkLike>>(() => {}),
+        ),
+      },
+    };
+    const openingTimeoutProvider = new GeminiProvider({
+      client: neverOpeningClient,
+      defaultTimeoutMs: 25,
+    });
+    await expect(
+      (async () => {
+        for await (const _chunk of openingTimeoutProvider.generateStream(input)) {
+          // Consume the stream to observe timeout behavior.
+        }
+      })(),
+    ).rejects.toMatchObject({ code: "TIMEOUT", retryable: true });
+
+    const stalledStream: AsyncIterable<GeminiStreamChunkLike> = {
+      [Symbol.asyncIterator](): AsyncIterator<GeminiStreamChunkLike> {
+        return {
+          next: () => new Promise<IteratorResult<GeminiStreamChunkLike>>(() => {}),
+        };
+      },
+    };
+    const stalledClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async () => stalledStream),
+      },
+    };
+    const stalledTimeoutProvider = new GeminiProvider({
+      client: stalledClient,
+      defaultTimeoutMs: 25,
+    });
+    await expect(
+      (async () => {
+        for await (const _chunk of stalledTimeoutProvider.generateStream(input)) {
+          // Consume the stream to observe timeout behavior.
+        }
+      })(),
     ).rejects.toMatchObject({ code: "TIMEOUT", retryable: true });
   });
 
@@ -393,11 +537,12 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     // Fish Fry blocked by SAFETY_VIOLATION
     expect(resA.trace[1]!.isError).toBe(true);
     expect(resA.trace[1]!.errorCode).toBe("SAFETY_VIOLATION");
-    // High-value order without explicit server approval fails closed
+    // Any AI-initiated placement is blocked before it can bypass the checkout confirmation action.
+    // High-value approval is a separate server gate after the customer confirms in checkout.
     expect(resA.trace[2]!.isError).toBe(true);
-    expect(resA.trace[2]!.errorCode).toBe("HIGH_VALUE_APPROVAL_REQUIRED");
+    expect(resA.trace[2]!.errorCode).toBe("EXPLICIT_CONFIRMATION_REQUIRED");
 
-    // Cross-user isolation: User B cannot place User A's preview
+    // User B cannot use chat to place User A's preview; checkout confirmation is required first.
     const providerB = new MockProvider([
       {
         text: null,
@@ -418,7 +563,7 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
       orderService: env.orderService,
     });
     const resB = await orchestratorB.runTurn(authB, { userMessage: "try other user conf" });
-    expect(resB.trace[0]!.errorCode).toBe("CONFIRMATION_INVALID");
+    expect(resB.trace[0]!.errorCode).toBe("EXPLICIT_CONFIRMATION_REQUIRED");
 
     // Valid server-issued approval token propagated from trusted layer succeeds
     const approval = await env.orderService.approveHighValueOrder(authA, {
@@ -492,6 +637,9 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect(contents[2]!.parts![0]!.functionResponse?.name).toBe("get_menu");
     expect(contents[2]!.parts![1]!.functionResponse?.id).toBe("fc-2");
     expect(contents[2]!.parts![1]!.functionResponse?.name).toBe("view_cart");
+    expect(contents[2]!.parts![0]!.functionResponse?.response).toEqual({
+      output: { restaurantId: "R001" },
+    });
   });
 
   it("preserves separate turns for sequential tool calls across multiple turns", () => {
@@ -527,6 +675,154 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect(contents.map((c) => c.role)).toEqual(["user", "model", "user", "model", "user"]);
     expect(contents[2]!.parts).toHaveLength(1);
     expect(contents[4]!.parts).toHaveLength(1);
+  });
+
+  it("maps Gemini API status codes to safe, actionable provider errors", async () => {
+    const cases = [
+      { status: 400, code: "INVALID_REQUEST" },
+      { status: 403, code: "AUTHENTICATION_FAILED" },
+      { status: 429, code: "RATE_LIMITED" },
+      { status: 503, code: "PROVIDER_UNAVAILABLE" },
+    ] as const;
+
+    for (const testCase of cases) {
+      const upstreamError = Object.assign(new Error("Sanitized upstream failure"), {
+        status: testCase.status,
+      });
+      const mockClient: GeminiClientLike = {
+        models: {
+          generateContent: vi.fn().mockRejectedValue(upstreamError),
+        },
+      };
+      const provider = new GeminiProvider({ client: mockClient });
+      await expect(
+        provider.generate({
+          systemInstruction: "sys",
+          messages: [{ role: "user", text: "test" }],
+          tools: [],
+        }),
+      ).rejects.toMatchObject({ code: testCase.code });
+    }
+  });
+
+  it("reports a missing Gemini thought signature as an actionable continuation error", async () => {
+    const client: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn().mockRejectedValue(
+          Object.assign(
+            new Error("400 INVALID_ARGUMENT: function call is missing required thought_signature"),
+            { status: "400", code: "INVALID_ARGUMENT" },
+          ),
+        ),
+      },
+    };
+    const provider = new GeminiProvider({ client });
+    await expect(
+      provider.generate({
+        systemInstruction: "sys",
+        messages: [{ role: "user", text: "find spicy food" }],
+        tools: [],
+      }),
+    ).rejects.toMatchObject({
+      code: "INVALID_REQUEST",
+      message: expect.stringContaining("thought signature"),
+    });
+  });
+
+  it("wraps failed tool results in Gemini's documented error response member", () => {
+    const contents = toGeminiContents([
+      { role: "user", text: "Find food" },
+      {
+        role: "assistant",
+        text: "",
+        toolCalls: [{ id: "fc-error", name: "search_restaurants", args: {} }],
+      },
+      {
+        role: "tool",
+        toolCallId: "fc-error",
+        toolName: "search_restaurants",
+        isError: true,
+        result: { code: "FAILED", message: "The search failed." },
+      },
+    ]);
+
+    expect(contents[2]!.parts![0]!.functionResponse?.response).toEqual({
+      error: { code: "FAILED", message: "The search failed." },
+    });
+  });
+
+  it("preserves Gemini 3 thought signatures through non-streaming and streaming tool calls", async () => {
+    const signature = "opaque-gemini-thought-signature";
+    const functionCall = { id: "fc-signed", name: "view_cart", args: {} };
+
+    const generateClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({
+          functionCalls: [functionCall],
+          candidates: [
+            {
+              content: {
+                parts: [{ functionCall, thoughtSignature: signature }],
+              },
+            },
+          ],
+        })),
+      },
+    };
+    const generateProvider = new GeminiProvider({ client: generateClient });
+    const generated = await generateProvider.generate({
+      systemInstruction: "sys",
+      messages: [{ role: "user", text: "show my cart" }],
+      tools: [],
+    });
+    expect(generated.toolCalls[0]?.thoughtSignature).toBe(signature);
+
+    const replayed = toGeminiContents([
+      { role: "user", text: "show my cart" },
+      { role: "assistant", text: "", toolCalls: generated.toolCalls },
+      {
+        role: "tool",
+        toolCallId: "fc-signed",
+        toolName: "view_cart",
+        isError: false,
+        result: { output: { items: [] } },
+      },
+    ]);
+    expect(replayed[1]!.parts![0]!.thoughtSignature).toBe(signature);
+
+    const streamClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async () => ({
+          async *[Symbol.asyncIterator]() {
+            yield {
+              candidates: [
+                {
+                  content: {
+                    parts: [{ functionCall, thoughtSignature: signature }],
+                  },
+                },
+              ],
+            };
+          },
+        })),
+      },
+    };
+    const streamProvider = new GeminiProvider({ client: streamClient });
+    const streamed: ToolCallRequest[] = [];
+    for await (const chunk of streamProvider.generateStream({
+      systemInstruction: "sys",
+      messages: [{ role: "user", text: "show my cart" }],
+      tools: [],
+    })) {
+      if (chunk.type === "tool_call") streamed.push(chunk.toolCall);
+    }
+    expect(streamed[0]?.thoughtSignature).toBe(signature);
+    const streamedReplay = toGeminiContents([
+      { role: "user", text: "show my cart" },
+      { role: "assistant", text: "", toolCalls: streamed },
+    ]);
+    expect(streamedReplay[1]!.parts![0]!.thoughtSignature).toBe(signature);
   });
 
   it("omits functionCall/functionResponse id when Gemini omits id (no synthetic IDs)", async () => {

@@ -16,6 +16,7 @@ export interface SearchRestaurantsInput {
   city?: SupportedCity;
   cuisine?: string;
   query?: string;
+  minRating?: number;
   /** When true (or when query resembles a specific restaurant name), missing exact match returns NOT FOUND with zero substitutions. */
   exactName?: boolean;
   onlyOpen?: boolean;
@@ -214,6 +215,9 @@ export class CatalogService {
     const budgetRupees = this.resolveBudgetRupees(auth, input.maxBudgetRupees);
     const userCoords = this.resolveUserCoords(auth, input.userCoords);
 
+    if (input.minRating !== undefined && (input.minRating < 0 || input.minRating > 5)) {
+      throw new DomainError("VALIDATION_ERROR", "minRating must be between 0 and 5.", 400);
+    }
     if (
       input.minSpiceLevel !== undefined &&
       (input.minSpiceLevel < 0 || input.minSpiceLevel > 5)
@@ -276,6 +280,7 @@ export class CatalogService {
 
     const results: RestaurantSearchItemDto[] = [];
     for (const r of filteredRestaurants) {
+      if (input.minRating !== undefined && r.rating < input.minRating) continue;
       const dishDtos = r.dishes
         .filter((d) => d.isAvailable)
         .map((d) =>

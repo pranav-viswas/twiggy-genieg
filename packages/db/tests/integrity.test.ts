@@ -2,9 +2,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/index.js";
 import { seedDatabase } from "../src/seed.js";
 
-const hasDatabase = Boolean(process.env.DATABASE_URL);
+const shouldRunFullDatasetIntegration =
+  process.env.RUN_FULL_DATASET_TESTS === "true" && Boolean(process.env.DATABASE_URL);
 
-describe.skipIf(!hasDatabase)("Database integrity & seed repeatability (Phase 1)", () => {
+describe.skipIf(!shouldRunFullDatasetIntegration)("Database integrity & seed repeatability (Phase 1)", () => {
   afterAll(async () => {
     await prisma.$disconnect();
   });

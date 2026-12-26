@@ -8,16 +8,18 @@ This matrix maps every explicit requirement from the project brief to its planne
 
 | ID | Requirement | Component(s) | Planned Implementation | Planned Test(s) |
 | :--- | :--- | :--- | :--- | :--- |
-| **SYS-01** | Restaurant discovery & filtering (city, cuisine, rating, spice, diet, allergen, budget, delivery time) | Commerce API, DB | `GET /api/restaurants` + shared `RestaurantService.search()` backed by PostgreSQL indexes & Prisma queries | Vitest integration tests + seed fixtures |
+| **SYS-01** | Restaurant discovery & filtering (city, cuisine, rating, spice, diet, allergen, budget, delivery time) | Commerce API, DB | `GET /api/restaurants` + shared `CatalogService.searchRestaurants()` backed by PostgreSQL indexes & Prisma queries | Vitest integration tests + seed fixtures |
 | **SYS-02** | Menu retrieval | Commerce API, DB | `GET /api/restaurants/:id/menu` + `MenuService.getMenu()` returning dishes, spice level (`0–5`), allergens, diet flags, open status | Vitest integration tests |
 | **SYS-03** | User-specific carts | Commerce API, DB | `Cart` + `CartItem` tables scoped to `userId` derived from auth token; `version` integer incremented on every mutation | Vitest isolation tests (User A cannot read/mutate User B's cart) |
 | **SYS-04** | Pricing & delivery estimates | Commerce API | Pure deterministic `PricingService` (subtotal, taxes, delivery fee, total in **paise/integer**, ETA = prep + delivery estimate) | Vitest unit tests (rounding, empty cart, thresholds) |
-| **SYS-05** | Order placement, tracking, cancellation & simulated lifecycle | Commerce API, DB | `Order`, `OrderItem`, `OrderEvent` tables; transactional placement; deterministic status progression (`CONFIRMED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, plus `CANCELLED` before cutoff) | Vitest lifecycle & cancellation-rule tests |
+| **SYS-05** | Order placement, tracking, cancellation & simulated lifecycle | Commerce API, DB | `Order`, `OrderItem`, `OrderEvent` tables; transactional placement; deterministic status progression (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, plus `CANCELLED` before cutoff) | Vitest lifecycle & cancellation-rule tests |
 | **SYS-06** | Remote Streamable HTTP MCP Server | MCP Server | Official MCP TypeScript SDK (`@modelcontextprotocol/server` + `@modelcontextprotocol/node` v2 or `@modelcontextprotocol/sdk` v1 verified in Phase 1) mounted on `/mcp` | MCP client integration test over HTTP |
 | **SYS-07** | Bearer-token auth for MCP | Auth / MCP Server | Fastify `preHandler` verifying `Authorization: Bearer <token>` against hashed token record in DB (`eval_token` or user session token) | Vitest auth tests (missing, invalid, expired, revoked token → `401`) |
 | **SYS-08** | Web app with AI streaming chat | Web App (Next.js) | Next.js App Router + streaming SSE endpoint `/api/chat` calling LLM with MCP tools | Playwright E2E chat flow test |
 | **SYS-09** | Visible tool execution traces | Web App | Structured SSE events (`tool_start`, `tool_result`, `tool_error`) rendered as collapsible trace cards | Playwright E2E asserting trace visibility |
 | **SYS-10** | Live cart updates, order preview & confirmation UI | Web App | Side panel synced from authoritative API state after cart/preview tool events; explicit confirm button (no silent auto-confirm) | Playwright E2E cart + confirm button test |
+| **SYS-11** | Personal accounts with registration, login and per-user isolation | Auth API, Web App, DB | Email/password accounts; scrypt password hashes; SHA-256 session-token hashes; authenticated profile/cart/orders scoped by token; separate evaluator token route preserved | PostgreSQL integration tests for signup, duplicate email, login, wrong password, two-account cart isolation and logout revocation; Chromium signup/login/logout flow |
+| **SYS-12** | Natural-language constrained food discovery through actual order and tracking | AI Orchestrator, Catalog, Cart, Orders, Web App | Enforce explicit spice/budget/ETA constraints; render matching safe dish cards with delivered total; user-selected Add to cart; live cart; authoritative preview; explicit placement confirmation; track/cancel | Deterministic search-constraint unit tests and Chromium flow: spicy vegetarian under ₹300 and 30 minutes → real catalog results → cart → preview → order → track/cancel; high-value approval gate |
 
 ---
 
@@ -79,3 +81,35 @@ This matrix maps every explicit requirement from the project brief to its planne
 | **SUB-02** | Working live deployment | Deployed API/MCP + Web App + PostgreSQL | Planned (Phase 7) |
 | **SUB-03** | `README.md`, `ARCHITECTURE.md`, AI usage log, genuine eval results | Maintained incrementally across phases | Planned |
 | **SUB-04** | Technical walkthrough readiness | Beginner-friendly design explanations in docs & `PHASE_LOG.md` | Ongoing |
+
+
+---
+
+## 6. Implementation and verification status — 26 December 2026
+
+The following status supersedes earlier “planned” labels in this Phase 0 planning document.
+
+| Brief requirement | Implemented in | Current verification | Remaining gate |
+|---|---|---|---|
+| M1 Personal signup/login, preferences and per-user data | AuthService, auth routes, web onboarding/login | PostgreSQL integration and Chromium signup/logout/token-revocation/returning-login pass | Password recovery is not required by the brief |
+| M2 Commerce search, menus, ETA, closed-restaurant behavior and lifecycle | CatalogService, CartService, OrderService, shared pricing/geo/policy | Unit + DB-backed tests; browser search/cart/preview/place/track/cancel; lifecycle tests | Simulator is deterministic, not a live courier feed |
+| M3 Remote MCP and exact eight tools | apps/api/src/mcp and AI tool registry | MCP client integration tests exercise all eight tools against disposable PostgreSQL | Final public MCP endpoint smoke after release |
+| M4 Multi-step natural-language agent, clarification and explicit confirmation | Gemini adapter, orchestrator, system instruction and web chat | Mock-provider tests and SSE browser trace flow pass | Real Gemini Helium tool round-trip and agent browser chat |
+| M5 Diet/allergen/budget/closed restaurant/injection/high-value guards | Shared safety policy, catalog/cart/order services and strict tool schemas | Deterministic tests and browser allergen + high-value approval gates pass | Run all original prompt-injection intents through real Gemini evaluation |
+| M6 Evaluation of at least 25 intents | evaluate-intents.mjs and isolated GitHub Actions workflow | Workflow/evaluator pass code CI; workflow provisions isolated DB, verifies archive and Gemini tool calling | Real 25-intent run, then all 40 if quota permits; commit genuine metrics only |
+| G1 Streaming and visible traces | POST /api/chat, web SSE client, ToolTraceCard | SSE streaming and browser trace flow pass | Real-provider browser run |
+| G2 Preference memory from past orders | No dedicated past-order recommendation feature | — | Good-to-have; not claimed complete |
+| G3 Push-style live tracking in chat | Authenticated on-demand order tracking exists; no push channel claimed | REST tracking and lifecycle tests pass | Good-to-have SSE/WebSocket push |
+| Engineering documentation and quality | README, architecture, AI usage and evaluation runbook | Latest pre-deployment CI run #51952187077 passes | Real evaluation, then one consolidated production release |
+
+### Latest verified CI
+
+- Run: [#51952187077 — success](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/51952187077)
+- Commit: 9317b492224ba76346a1e43d3ef25cdcb5e80e40
+- Passed: fresh PostgreSQL migration/history, repeatable seed, fixture verification, typecheck, lint, API/MCP + unit tests, Chromium normal/high-value/account browser flows and full workspace build.
+- The CI browser test stubs only the Gemini response stream. It does not establish real model quality.
+- No Vercel deployment, Neon production migration, seed or write was performed.
+
+### Release gate
+
+The next external action is to add the repository Actions secret GEMINI_API_KEY, run the manual Gemini evaluation workflow with 2 intents, fix any model/agent failures, then run at least 25 intents. Keep production deployment on hold until the genuine evaluation report is reviewed.

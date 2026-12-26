@@ -20,7 +20,8 @@
     "db:seed": "tsx src/seed.ts",
     "db:verify": "tsx src/verify.ts",
     "db:verify:readonly": "tsx src/verify-readonly.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:verify:ci": "tsx src/verify-ci.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

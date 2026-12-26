@@ -7,13 +7,17 @@ import { DiscoveryPanel } from "@/components/DiscoveryPanel";
 import { CartPanel } from "@/components/CartPanel";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ToolTraceCard, type UiToolTrace } from "@/components/ToolTraceCard";
+import * as cartApi from "@/lib/cart";
+import type { OrderPreviewDto } from "@/lib/order";
 import {
   ApiClientError,
   fetchRestaurantMenu,
+  logoutAccount,
   searchRestaurants,
   streamChatTurn,
   type RestaurantMenuResponse,
   type RestaurantSearchItem,
+  type RestaurantSearchParams,
 } from "@/lib/api";
 import {
   clearSession,
@@ -29,6 +33,36 @@ interface ChatMessage {
   traces?: UiToolTrace[];
   isStreaming?: boolean;
   error?: string;
+}
+
+function toOrderPreviewDto(summary: Record<string, unknown>): OrderPreviewDto | null {
+  const restaurant = summary.restaurant;
+  if (
+    typeof summary.confirmationId !== "string" ||
+    typeof summary.cartId !== "string" ||
+    typeof summary.cartVersion !== "number" ||
+    typeof summary.subtotalPaise !== "number" ||
+    typeof summary.deliveryFeePaise !== "number" ||
+    typeof summary.taxPaise !== "number" ||
+    typeof summary.totalPaise !== "number" ||
+    typeof summary.totalRupees !== "number" ||
+    typeof summary.etaMinutes !== "number" ||
+    typeof summary.expiresAt !== "string" ||
+    !Array.isArray(summary.items) ||
+    typeof restaurant !== "object" ||
+    restaurant === null
+  ) {
+    return null;
+  }
+  const venue = restaurant as Record<string, unknown>;
+  if (
+    typeof venue.id !== "string" ||
+    typeof venue.name !== "string" ||
+    typeof venue.city !== "string"
+  ) {
+    return null;
+  }
+  return summary as unknown as OrderPreviewDto;
 }
 
 const STARTER_SUGGESTIONS = [
@@ -47,24 +81,33 @@ export default function ChatWorkspacePage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const toolArgsRef = useRef<Map<string, Record<string, unknown>>>(new Map());
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const [restaurants, setRestaurants] = useState<RestaurantSearchItem[]>([]);
   const [exactMissMessage, setExactMissMessage] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
-  const [cartRefreshKey, setCartRefreshKey] = useState(0);
 
   const [selectedMenu, setSelectedMenu] = useState<RestaurantMenuResponse | null>(null);
+  const [cartRefreshKey, setCartRefreshKey] = useState(0);
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
+  const [agentPreview, setAgentPreview] = useState<OrderPreviewDto | null>(null);
+  const [agentOrderId, setAgentOrderId] = useState<string | null>(null);
+  const [agentOrderRefreshKey, setAgentOrderRefreshKey] = useState(0);
+  const [addingDishId, setAddingDishId] = useState<string | null>(null);
   const [loadingMenu, setLoadingMenu] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
 
-  const runRestaurantSearch = useCallback(async (token: string, filters?: { query?: string; minSpiceLevel?: number; maxBudgetRupees?: number; maxEtaMinutes?: number }) => {
+  const runRestaurantSearch = useCallback(async (
+    token: string,
+    params?: RestaurantSearchParams,
+  ) => {
     setLoadingList(true);
     setListError(null);
     setExactMissMessage(null);
     try {
-      const res = await searchRestaurants(token, filters);
+      const res = await searchRestaurants(token, params);
       setRestaurants(res.restaurants);
       if (res.exactMatchRequested && res.exactMatchFound === false && res.message) {
         setExactMissMessage(res.message);
@@ -72,14 +115,41 @@ export default function ChatWorkspacePage() {
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 401) {
         clearSession();
-        router.replace("/onboarding");
+        router.replace("/login");
         return;
       }
+      setRestaurants([]);
       setListError(err instanceof Error ? err.message : "Failed to load restaurants.");
     } finally {
       setLoadingList(false);
     }
   }, [router]);
+
+  const handleAddToCart = useCallback(
+    async (dishId: string) => {
+      if (!session || addingDishId) return;
+      setAddingDishId(dishId);
+      setAgentPreview(null);
+      setCartNotice(null);
+      try {
+        const updated = await cartApi.addToCart(session.token, dishId, 1);
+        const addedItem = updated.items.find((item) => item.dishId === dishId);
+        setCartNotice(`${addedItem?.name ?? "Dish"} added to your cart.`);
+        setCartRefreshKey((current) => current + 1);
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 401) {
+          clearSession();
+          setSession(null);
+          router.replace("/login");
+          return;
+        }
+        setCartNotice(err instanceof Error ? err.message : "Could not add this dish to your cart.");
+      } finally {
+        setAddingDishId(null);
+      }
+    },
+    [session, addingDishId, router],
+  );
 
   const handleOpenMenu = useCallback(
     async (restaurantId: string) => {
@@ -102,7 +172,7 @@ export default function ChatWorkspacePage() {
   useEffect(() => {
     const existing = loadSession();
     if (!existing) {
-      router.replace("/onboarding");
+      router.replace("/login");
       return;
     }
     setSession(existing);
@@ -121,15 +191,21 @@ export default function ChatWorkspacePage() {
     }
   }, [messages]);
 
-  const handleResetSession = () => {
+  const handleResetSession = async () => {
     abortRef.current?.abort();
     abortRef.current = null;
-    clearSession();
-    setSession(null);
-    setMessages([]);
-    setInput("");
-    setChatError(null);
-    router.push("/");
+    try {
+      if (session?.token) await logoutAccount(session.token);
+    } catch {
+      // Always clear the local session; the server token expires even if logout cannot reach the API.
+    } finally {
+      clearSession();
+      setSession(null);
+      setMessages([]);
+      setInput("");
+      setChatError(null);
+      router.push("/");
+    }
   };
 
   const handleStopStream = () => {
@@ -179,6 +255,86 @@ export default function ChatWorkspacePage() {
         messages: apiHistory,
         signal: controller.signal,
         onEvent: (event) => {
+          let resultToolArgs: Record<string, unknown> | undefined;
+          if (event.type === "tool_start") {
+            toolArgsRef.current.set(event.toolCallId, event.args);
+          } else if (event.type === "tool_result") {
+            resultToolArgs = toolArgsRef.current.get(event.toolCallId);
+            toolArgsRef.current.delete(event.toolCallId);
+          } else if (event.type === "tool_error") {
+            toolArgsRef.current.delete(event.toolCallId);
+          }
+
+          if (event.type === "tool_result") {
+            if (event.toolName === "search_restaurants") {
+              const args = resultToolArgs ?? {};
+              const params: RestaurantSearchParams = {
+                ...(typeof args.city === "string"
+                  ? { city: args.city as RestaurantSearchParams["city"] }
+                  : {}),
+                ...(typeof args.query === "string" ? { query: args.query } : {}),
+                ...(typeof args.cuisine === "string" ? { cuisine: args.cuisine } : {}),
+                ...(typeof args.exactName === "boolean" ? { exactName: args.exactName } : {}),
+                ...(typeof args.onlyOpen === "boolean" ? { onlyOpen: args.onlyOpen } : {}),
+                ...(typeof args.minSpiceLevel === "number" && Number.isFinite(args.minSpiceLevel)
+                  ? { minSpiceLevel: args.minSpiceLevel }
+                  : {}),
+                ...(typeof args.maxSpiceLevel === "number" && Number.isFinite(args.maxSpiceLevel)
+                  ? { maxSpiceLevel: args.maxSpiceLevel }
+                  : {}),
+                ...(typeof args.maxBudgetRupees === "number" && Number.isFinite(args.maxBudgetRupees)
+                  ? { maxBudgetRupees: args.maxBudgetRupees }
+                  : {}),
+                ...(typeof args.maxEtaMinutes === "number" && Number.isFinite(args.maxEtaMinutes)
+                  ? { maxEtaMinutes: args.maxEtaMinutes }
+                  : {}),
+                ...(typeof args.minRating === "number" && Number.isFinite(args.minRating)
+                  ? { minRating: args.minRating }
+                  : {}),
+              };
+              void runRestaurantSearch(session.token, params);
+            } else if (event.toolName === "get_menu") {
+              const restaurantId = event.summary.restaurantId;
+              if (typeof restaurantId === "string") {
+                void handleOpenMenu(restaurantId);
+              }
+            } else if (event.toolName === "add_to_cart" || event.toolName === "view_cart") {
+              if (event.toolName === "add_to_cart") setAgentPreview(null);
+              setCartRefreshKey((current) => current + 1);
+              setCartNotice(
+                event.toolName === "add_to_cart"
+                  ? "Genie added the selected dish to your cart."
+                  : "Genie refreshed your cart.",
+              );
+            } else if (event.toolName === "preview_order") {
+              const preview = toOrderPreviewDto(event.summary);
+              if (preview) {
+                setAgentPreview(preview);
+                setCartNotice("Genie prepared your order preview. Review it in the cart before confirming.");
+              } else {
+                setCartNotice("Genie prepared an order preview. Refresh the checkout panel to review it.");
+              }
+            } else if (event.toolName === "place_order") {
+              const orderId = event.summary.orderId;
+              if (typeof orderId === "string") {
+                setAgentPreview(null);
+                setAgentOrderId(orderId);
+                setAgentOrderRefreshKey((current) => current + 1);
+                setCartRefreshKey((current) => current + 1);
+                setCartNotice("Genie placed your confirmed order. Your order status is available below.");
+              }
+            } else if (
+              event.toolName === "track_order" ||
+              event.toolName === "cancel_order"
+            ) {
+              const orderId = event.summary.orderId;
+              if (typeof orderId === "string") {
+                setAgentOrderId(orderId);
+                setAgentOrderRefreshKey((current) => current + 1);
+              }
+            }
+          }
+
           setMessages((prev) =>
             prev.map((m) => {
               if (m.id !== assistantId) return m;
@@ -202,23 +358,6 @@ export default function ChatWorkspacePage() {
                   };
 
                 case "tool_result": {
-                  if (event.toolName === "search_restaurants") {
-                    const args = m.traces?.find((t) => t.toolCallId === event.toolCallId)?.args ?? {};
-                    void runRestaurantSearch(session.token, {
-                      ...(typeof args.query === "string" ? { query: args.query } : {}),
-                      ...(typeof args.minSpiceLevel === "number" ? { minSpiceLevel: args.minSpiceLevel } : {}),
-                      ...(typeof args.maxBudgetRupees === "number" ? { maxBudgetRupees: args.maxBudgetRupees } : {}),
-                      ...(typeof args.maxEtaMinutes === "number" ? { maxEtaMinutes: args.maxEtaMinutes } : {}),
-                    });
-                  } else if (event.toolName === "add_to_cart" || event.toolName === "view_cart") {
-                    setCartRefreshKey((value) => value + 1);
-                  } else if (event.toolName === "get_menu") {
-                    const rid = event.summary.restaurantId;
-                    if (typeof rid === "string") {
-                      void handleOpenMenu(rid);
-                    }
-                  }
-
                   return {
                     ...m,
                     traces: (m.traces ?? []).map((t) =>
@@ -278,7 +417,7 @@ export default function ChatWorkspacePage() {
         );
       } else if (err instanceof ApiClientError && err.status === 401) {
         clearSession();
-        router.replace("/onboarding");
+        router.replace("/login");
       } else {
         const message = err instanceof Error ? err.message : "Streaming chat failed.";
         setChatError(message);
@@ -471,8 +610,6 @@ export default function ChatWorkspacePage() {
           {/* Right: Live Restaurant & Menu Discovery */}
           <DiscoveryPanel
             city={session.profile.city}
-            token={session.token}
-            onCartChanged={() => setCartRefreshKey((value) => value + 1)}
             restaurants={restaurants}
             exactMissMessage={exactMissMessage}
             loadingList={loadingList}
@@ -480,8 +617,12 @@ export default function ChatWorkspacePage() {
             selectedMenu={selectedMenu}
             loadingMenu={loadingMenu}
             menuError={menuError}
-            onSearch={(q) => void runRestaurantSearch(session.token, q ? { query: q } : undefined)}
+            onSearch={(q) =>
+              void runRestaurantSearch(session.token, q ? { query: q } : undefined)
+            }
             onSelectRestaurant={(id) => void handleOpenMenu(id)}
+            onAddToCart={(dishId) => void handleAddToCart(dishId)}
+            addingDishId={addingDishId}
             onCloseMenu={() => {
               setSelectedMenu(null);
               setMenuError(null);
@@ -489,13 +630,18 @@ export default function ChatWorkspacePage() {
           />
           <CartPanel
             token={session.token}
+            deliveryAddress={session.profile.address}
+            agentPreview={agentPreview}
+            agentOrderId={agentOrderId}
+            agentOrderRefreshKey={agentOrderRefreshKey}
             refreshKey={cartRefreshKey}
+            notice={cartNotice}
             onUnauthorized={() => {
               abortRef.current?.abort();
               abortRef.current = null;
               clearSession();
               setSession(null);
-              router.replace("/onboarding");
+              router.replace("/login");
             }}
           />
         </div>

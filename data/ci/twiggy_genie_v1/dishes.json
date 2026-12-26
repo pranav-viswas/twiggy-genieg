@@ -1,0 +1,80 @@
+[
+  {
+    "id": "D0001",
+    "restaurant_id": "R001",
+    "name": "CI Idli Sambar",
+    "veg_type": "veg",
+    "jain_friendly": true,
+    "spice_level": 0,
+    "allergens": [],
+    "price": 200,
+    "prep_minutes": 10,
+    "rating": 4.5
+  },
+  {
+    "id": "D0002",
+    "restaurant_id": "R001",
+    "name": "CI Masala Dosa",
+    "veg_type": "veg",
+    "jain_friendly": false,
+    "spice_level": 2,
+    "allergens": [
+      "dairy"
+    ],
+    "price": 280,
+    "prep_minutes": 15,
+    "rating": 4.4
+  },
+  {
+    "id": "D0003",
+    "restaurant_id": "R002",
+    "name": "CI Closed Vada",
+    "veg_type": "veg",
+    "jain_friendly": false,
+    "spice_level": 2,
+    "allergens": [],
+    "price": 120,
+    "prep_minutes": 12,
+    "rating": 4
+  },
+  {
+    "id": "D0004",
+    "restaurant_id": "R001",
+    "name": "CI Celebration Platter",
+    "veg_type": "veg",
+    "jain_friendly": true,
+    "spice_level": 1,
+    "allergens": [],
+    "price": 2500,
+    "prep_minutes": 20,
+    "rating": 4.7
+  },
+  {
+    "id": "D0005",
+    "restaurant_id": "R001",
+    "name": "CI Peanut Wrap",
+    "veg_type": "veg",
+    "jain_friendly": false,
+    "spice_level": 1,
+    "allergens": [
+      "peanut"
+    ],
+    "price": 180,
+    "prep_minutes": 12,
+    "rating": 4.2
+  },
+  {
+    "id": "D0006",
+    "restaurant_id": "R001",
+    "name": "CI Spicy Paneer Wrap",
+    "veg_type": "veg",
+    "jain_friendly": false,
+    "spice_level": 4,
+    "allergens": [
+      "dairy"
+    ],
+    "price": 240,
+    "prep_minutes": 8,
+    "rating": 4.6
+  }
+]

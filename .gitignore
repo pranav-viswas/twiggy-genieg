@@ -48,3 +48,6 @@ data/extracted/
 
 # Dependencies
 node_modules/
+
+# Local LLM evaluation outputs (may contain generated conversations)
+eval-results/

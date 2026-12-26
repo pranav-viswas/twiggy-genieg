@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { KNOWN_ALLERGENS, SUPPORTED_CITIES, type SupportedCity, type UserDiet } from "@twiggy/shared";
 import { AlertCircle, ArrowRight, Loader2, ShieldCheck } from "lucide-react";
 import { SiteHeader } from "@/components/SiteHeader";
-import { createEvalToken } from "@/lib/api";
+import { registerAccount } from "@/lib/api";
 import { saveSession } from "@/lib/session";
 
 const DIET_OPTIONS: Array<{ value: UserDiet; label: string; hint: string }> = [
@@ -24,6 +24,10 @@ function formatAllergenLabel(allergen: string): string {
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [address, setAddress] = useState("");
   const [diet, setDiet] = useState<UserDiet>("veg");
   const [city, setCity] = useState<SupportedCity>("Bengaluru");
   const [allergens, setAllergens] = useState<string[]>(["peanut"]);
@@ -39,16 +43,13 @@ export default function OnboardingPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    console.log('HANDLER START');
     setError(null);
 
     const parsedBudget = budget.trim() ? Number(budget.trim()) : undefined;
     if (parsedBudget !== undefined && (!Number.isFinite(parsedBudget) || parsedBudget <= 0)) {
-      console.log('VALIDATION FAILED');
       setError("Budget must be a positive number in rupees, or leave it blank.");
       return;
     }
-    console.log('VALIDATION OK');
 
     setSubmitting(true);
     try {
@@ -58,19 +59,21 @@ export default function OnboardingPage() {
         city,
         ...(parsedBudget !== undefined ? { budget: parsedBudget } : {}),
       };
-      console.log('API REQUEST', profile);
-      const token = await createEvalToken(profile);
-      console.log('API RESPONSE', !!token);
+      const account = await registerAccount({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        address: address.trim(),
+        ...profile,
+      });
       saveSession({
-        token,
-        profile,
+        token: account.token,
+        profile: account.profile,
+        account: account.user,
         createdAt: new Date().toISOString(),
       });
-      console.log('SESSION SAVED');
       router.push("/chat");
-      console.log('ROUTER PUSH CALLED');
     } catch (err) {
-      console.log('CAUGHT ERROR', err);
       setError(
         err instanceof Error
           ? err.message
@@ -90,18 +93,50 @@ export default function OnboardingPage() {
           <div style={{ marginBottom: "1.5rem" }}>
             <span className="badge badge-forest" style={{ marginBottom: "0.75rem" }}>
               <ShieldCheck size={13} />
-              Isolated Session Setup
+              Personal account
             </span>
             <h1 style={{ fontSize: "2.15rem", marginBottom: "0.45rem" }}>
-              Personalize your dining profile
+              Create your Twiggy Genie account
             </h1>
             <p style={{ color: "var(--charcoal-500)", fontSize: "0.96rem" }}>
-              We create a fresh, isolated session token via <code>POST /api/eval/token</code> so
-              every restaurant search and menu check strictly enforces your preferences.
+              Create your own secure account. Your profile, cart, and orders stay separate from every other user, and your preferences are enforced on the server.
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="card card-padded" style={{ display: "flex", flexDirection: "column", gap: "1.4rem" }}>
+            {/* Account credentials */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem" }}>
+              <label className="field">
+                <span className="field-label">Full name</span>
+                <input className="input" type="text" autoComplete="name" minLength={2} maxLength={80} required value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+              </label>
+              <label className="field">
+                <span className="field-label">Email address</span>
+                <input className="input" type="email" autoComplete="email" maxLength={254} required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+              </label>
+            </div>
+            <label className="field">
+              <span className="field-label">Delivery address</span>
+              <textarea
+                className="textarea"
+                rows={2}
+                minLength={5}
+                maxLength={300}
+                required
+                autoComplete="street-address"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Flat / house, street, area, landmark"
+              />
+              <span className="field-hint">This address is saved to your personal profile for delivery.</span>
+            </label>
+
+            <label className="field">
+              <span className="field-label">Password</span>
+              <input className="input" type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 12 characters" />
+              <span className="field-hint">Use at least 12 characters. We store a secure password hash, never your password.</span>
+            </label>
+
             {/* Diet */}
             <div className="field">
               <span className="field-label">Dietary preference</span>
@@ -196,7 +231,7 @@ export default function OnboardingPage() {
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
               <span style={{ fontSize: "0.8rem", color: "var(--charcoal-500)" }}>
-                Session token stays in browser <code>sessionStorage</code> for this tab only.
+                Your account is yours. This sign-in stays active in this tab only.
               </span>
               <button type="submit" className="btn btn-primary btn-lg" disabled={submitting}>
                 {submitting ? (
@@ -206,13 +241,16 @@ export default function OnboardingPage() {
                   </>
                 ) : (
                   <>
-                    Start chatting
+                    Create account & start chatting
                     <ArrowRight size={17} />
                   </>
                 )}
               </button>
             </div>
           </form>
+          <p style={{ marginTop: "1rem", textAlign: "center", color: "var(--charcoal-500)", fontSize: "0.9rem" }}>
+            Already have an account? <a href="/login" style={{ color: "var(--forest-800)", fontWeight: 600 }}>Log in</a>
+          </p>
         </div>
       </main>
     </>

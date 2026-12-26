@@ -126,21 +126,80 @@ export async function createEvalToken(profile: UserProfilePrefs): Promise<string
   return data.token;
 }
 
-/** Fetches restaurants matching the authenticated user's profile via GET /api/restaurants. */
+export interface AccountSessionResponse {
+  token: string;
+  expiresAt: string;
+  user: { id: string; name: string; email: string };
+  profile: UserProfilePrefs & { address: string };
+}
+
+export interface RegisterAccountPayload extends UserProfilePrefs {
+  name: string;
+  email: string;
+  password: string;
+  address: string;
+}
+
+export async function registerAccount(
+  payload: RegisterAccountPayload,
+): Promise<AccountSessionResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return (await res.json()) as AccountSessionResponse;
+}
+
+export async function loginAccount(
+  email: string,
+  password: string,
+): Promise<AccountSessionResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return (await res.json()) as AccountSessionResponse;
+}
+
+export async function logoutAccount(token: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok && res.status !== 401) throw await parseErrorResponse(res);
+}
+
+export interface RestaurantSearchParams {
+  city?: SupportedCity;
+  query?: string;
+  cuisine?: string;
+  minRating?: number;
+  exactName?: boolean;
+  onlyOpen?: boolean;
+  minSpiceLevel?: number;
+  maxSpiceLevel?: number;
+  maxBudgetRupees?: number;
+  maxEtaMinutes?: number;
+}
+
+/** Fetches restaurants using the complete preference filters selected by the user or AI tool. */
 export async function searchRestaurants(
   token: string,
-  params?: {
-    query?: string;
-    cuisine?: string;
-    minSpiceLevel?: number;
-    maxBudgetRupees?: number;
-    maxEtaMinutes?: number;
-  },
+  params?: RestaurantSearchParams,
 ): Promise<SearchRestaurantsResponse> {
   const qs = new URLSearchParams();
+  if (params?.city) qs.set("city", params.city);
   if (params?.query) qs.set("query", params.query);
   if (params?.cuisine) qs.set("cuisine", params.cuisine);
+  if (params?.minRating !== undefined) qs.set("minRating", String(params.minRating));
+  if (params?.exactName !== undefined) qs.set("exactName", String(params.exactName));
+  if (params?.onlyOpen !== undefined) qs.set("onlyOpen", String(params.onlyOpen));
   if (params?.minSpiceLevel !== undefined) qs.set("minSpiceLevel", String(params.minSpiceLevel));
+  if (params?.maxSpiceLevel !== undefined) qs.set("maxSpiceLevel", String(params.maxSpiceLevel));
   if (params?.maxBudgetRupees !== undefined) {
     qs.set("maxBudgetRupees", String(params.maxBudgetRupees));
   }

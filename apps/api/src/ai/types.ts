@@ -7,6 +7,8 @@ export interface ToolCallRequest {
   id: string;
   name: string;
   args: Record<string, unknown>;
+  /** Opaque Gemini 3 reasoning signature; must be replayed verbatim with the matching function call part. */
+  thoughtSignature?: string;
 }
 
 export type ConversationMessage =
@@ -39,18 +41,29 @@ export interface LlmGenerateInput {
   tools: ToolDeclaration[];
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Force tool invocation only in controlled provider diagnostics; ordinary chat uses AUTO. */
+  toolChoice?: "AUTO" | "ANY";
+}
+
+export interface LlmUsage {
+  inputTokens: number;
+  outputTokens: number;
+  thoughtsTokens: number;
+  cachedInputTokens: number;
+  totalTokens: number;
 }
 
 export interface LlmGenerateOutput {
   text: string | null;
   toolCalls: ToolCallRequest[];
   finishReason?: string;
+  usage?: LlmUsage;
 }
 
 export type LlmStreamChunk =
   | { type: "text_delta"; delta: string }
   | { type: "tool_call"; toolCall: ToolCallRequest }
-  | { type: "done"; finishReason?: string };
+  | { type: "done"; finishReason?: string; usage?: LlmUsage };
 
 export interface LlmProvider {
   readonly name: string;
@@ -88,6 +101,7 @@ export type ChatStreamEvent =
       reply: string;
       iterations: number;
       iterationsExhausted: boolean;
+      usage?: LlmUsage;
     }
   | { type: "error"; code: string; message: string };
 
@@ -96,7 +110,10 @@ export type LlmProviderErrorCode =
   | "TIMEOUT"
   | "RATE_LIMITED"
   | "MODEL_UNAVAILABLE"
-  | "PROVIDER_ERROR";
+  | "PROVIDER_ERROR"
+  | "AUTHENTICATION_FAILED"
+  | "INVALID_REQUEST"
+  | "PROVIDER_UNAVAILABLE";
 
 export class LlmProviderError extends Error {
   public readonly code: LlmProviderErrorCode;

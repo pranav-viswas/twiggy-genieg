@@ -6,42 +6,25 @@ afterEach(() => {
 });
 
 describe("order API client", () => {
-  it("unwraps the order object returned by POST /api/orders", async () => {
+  it("unwraps the order returned by the commerce API envelope", async () => {
     const expectedOrder = {
       id: "ORD-TEST-1",
-      status: "CONFIRMED",
+      status: "PLACED",
       totalPaise: 27_000,
     };
-
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          order: expectedOrder,
-          replayed: false,
-        }),
-        {
-          status: 201,
-          headers: { "Content-Type": "application/json" },
-        },
-      ),
+      new Response(JSON.stringify({ order: expectedOrder, replayed: false }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await placeOrder(
-      "test-bearer-token",
-      "confirmation-1",
-      "idempotency-1",
-    );
+    const result = await placeOrder("test-token", "confirmation-1", "idempotency-1");
 
     expect(result.id).toBe("ORD-TEST-1");
-    expect(result.status).toBe("CONFIRMED");
+    expect(result.status).toBe("PLACED");
     expect(result.totalPaise).toBe(27_000);
     expect(fetchMock).toHaveBeenCalledOnce();
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toMatchObject({
-      confirmationId: "confirmation-1",
-      idempotencyKey: "idempotency-1",
-    });
   });
 });

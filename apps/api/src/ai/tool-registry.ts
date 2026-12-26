@@ -37,6 +37,7 @@ const searchRestaurantsSchema = z
       .max(120)
       .optional()
       .describe("Search text for restaurant name, cuisine, or dish name."),
+    minRating: z.number().min(0).max(5).optional().describe("Minimum restaurant rating from 0 to 5."),
     exactName: z
       .boolean()
       .optional()
@@ -208,6 +209,7 @@ export function buildToolRegistry(): ReadonlyMap<string, RegisteredTool> {
           city: args.city,
           cuisine: args.cuisine,
           query: args.query,
+          minRating: args.minRating,
           exactName: args.exactName,
           onlyOpen: args.onlyOpen,
           minSpiceLevel: args.minSpiceLevel,
@@ -274,7 +276,7 @@ export function buildToolRegistry(): ReadonlyMap<string, RegisteredTool> {
           confirmationId: args.confirmationId,
           idempotencyKey: args.idempotencyKey,
           highValueApprovalToken: serverApprovedToken ?? args.highValueApprovalToken,
-          deliveryAddress: args.deliveryAddress,
+          deliveryAddress: args.deliveryAddress ?? auth.profile.address ?? undefined,
         });
       },
     ),

@@ -152,15 +152,20 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDependenci
         return;
       }
 
-      let sessionEntry: McpSessionEntry | undefined;
+      const sessionEntry: McpSessionEntry = {
+        sessionId: "",
+        userId: auth.userId,
+        currentAuth: auth,
+        server: undefined as unknown as McpServer,
+        transport: undefined as unknown as StreamableHTTPServerTransport,
+        lastActivityAt: Date.now(),
+      };
 
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => crypto.randomUUID(),
         onsessioninitialized: (initializedSessionId: string) => {
-          if (sessionEntry) {
-            sessionEntry.sessionId = initializedSessionId;
-            sessions.set(initializedSessionId, sessionEntry);
-          }
+          sessionEntry.sessionId = initializedSessionId;
+          sessions.set(initializedSessionId, sessionEntry);
         },
       });
 
@@ -168,20 +173,14 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDependenci
         catalogService: deps.catalogService,
         cartService: deps.cartService,
         orderService: deps.orderService,
-        getAuth: () => sessionEntry?.currentAuth ?? auth,
+        getAuth: () => sessionEntry.currentAuth,
       });
 
-      sessionEntry = {
-        sessionId: "",
-        userId: auth.userId,
-        currentAuth: auth,
-        server,
-        transport,
-        lastActivityAt: Date.now(),
-      };
+      sessionEntry.server = server;
+      sessionEntry.transport = transport;
 
       transport.onclose = () => {
-        if (sessionEntry && sessionEntry.sessionId) {
+        if (sessionEntry.sessionId) {
           sessions.delete(sessionEntry.sessionId);
         }
       };

@@ -9,6 +9,7 @@ export const searchRestaurantsQuerySchema = z.object({
   city: citySchema.optional(),
   cuisine: z.string().trim().min(1).max(64).optional(),
   query: z.string().trim().min(1).max(120).optional(),
+  minRating: z.coerce.number().min(0).max(5).optional(),
   exactName: booleanQuerySchema.optional(),
   onlyOpen: booleanQuerySchema.optional(),
   minSpiceLevel: z.coerce.number().int().min(0).max(5).optional(),

@@ -494,7 +494,7 @@ describe("Phase 2B Fastify REST API (inject)", () => {
       headers: headersA,
     });
     expect(track.statusCode).toBe(200);
-    expect(track.json<{ status: string }>().status).toBe("CONFIRMED");
+    expect(track.json<{ status: string }>().status).toBe("PLACED");
 
     const cancel = await s.app.inject({
       method: "POST",

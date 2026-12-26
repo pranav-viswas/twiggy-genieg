@@ -178,3 +178,153 @@ Stopped before Phase 2 until Phase 1 acceptance criteria are verified.
 
 ### Verification Status
 - Agent terminal remains blocked by missing `powershell` in `%PATH%`; user runs `pnpm install`, `pnpm typecheck`, `pnpm --filter @twiggy/web test`, and `pnpm build` locally.
+
+
+## Phase 5A — Backend hardening and real PostgreSQL verification (2026-12-25)
+
+### Implemented
+- Hardened Gemini streaming deadlines for stream startup and stalled chunks; abort and iterator cleanup are covered by tests.
+- Applied a shared allow-list policy to standard Fastify CORS and raw SSE responses. Arbitrary origins are not reflected.
+- Reconciled Prisma schema and the three missing migration files with the already-recorded Neon migration history by matching exact SQL checksums. Neon was inspected read-only; no production writes were issued.
+- Updated GitHub Actions to use an isolated PostgreSQL 16 service and validate fresh migration deployment.
+- Added a sanitized CI-only fixture under `data/ci/twiggy_genie_v1/`. The private full competition dataset remains gitignored.
+- CI now seeds the fixture twice, verifies that rows are not duplicated, and checks stored foreign keys, closed/open status, spice level zero, allergen arrays, and evaluation-intent values.
+- Added an opt-in real PostgreSQL API/MCP integration test. It creates a user token over HTTP, establishes a Streamable HTTP MCP session, checks all eight tool names, and completes catalog → cart → preview → place → replay → track → cancel.
+- Split full-private-dataset integration tests behind `RUN_FULL_DATASET_TESTS=true`, separately from the small-dataset API integration flag.
+
+### Verified
+- Latest successful push CI: https://github.com/pranav-viswas/twiggy-genieg/actions/runs/51763697533
+- Latest successful PR CI: https://github.com/pranav-viswas/twiggy-genieg/actions/runs/51763699821
+- 45 tests passed; 4 full-dataset checks were skipped because the private original dataset is not checked into the repository.
+- Fresh PostgreSQL migrations, fixture seed repeatability, fixture verification, typecheck, lint, and full monorepo build passed.
+
+### Not yet verified
+- Live Gemini API calls (requires a real API key in the test environment).
+- Full 40-intent evaluation.
+- Browser Playwright end-to-end suite.
+- Production deployment and production database changes (intentionally deferred).
+
+### Status
+Core backend hardening and a real PostgreSQL-backed MCP order journey are verified. Continue with evaluation harness and adversarial coverage; keep deployment paused.
+
+
+## Phase 6A — 40-intent evaluation runner prepared (2026-12-25)
+
+### Implemented
+- Added `scripts/evaluate-intents.mjs` and root command `pnpm eval:intents`.
+- Runner reads the original 40-intent `intents.json`, obtains a fresh `POST /api/eval/token` token for each intent, calls the authenticated streaming `POST /api/chat`, and records SSE events, final responses, tool traces, tool errors, per-intent latency, aggregate tool counts, and average/P50/P95 latency.
+- Added objective checks for search-city mismatch, contradictory budget flags, successful placement without preview, and high-value placement after a preview requiring approval.
+- Runner requires explicit `EVAL_ALLOW_DATABASE_WRITES=true` and refuses non-loopback API hosts unless `EVAL_ALLOW_REMOTE=true`; it warns operators that order tools may write to the configured database.
+- Evaluation JSON output is written under gitignored `eval-results/`; bearer tokens and Gemini credentials are never included in the report.
+- Added `docs/EVAL_RESULTS.md` runbook with safe setup and command instructions.
+
+### Verified
+- Current CI at commit `4ceba4830bf3bdba2a7a504958809dea41dc01d9`: https://github.com/pranav-viswas/twiggy-genieg/actions/runs/51764447939
+- Typecheck, lint, fresh PostgreSQL migration deploy, sanitized fixture seeding twice, read-only fixture verification, all tests, and full workspace build passed.
+- API suite: 34/34 passed. The real PostgreSQL integration test now verifies all eight MCP tools, search/menu/cart/preview/place/replay/track/cancel, high-value denial without approval, successful approval with server-issued token, bidirectional cross-user order isolation, and expired-token rejection.
+- Overall: 45 tests passed; four private-full-dataset DB checks skipped because the original competition dataset is not in the repository checkout.
+
+### Not yet run
+- The 40-intent live Gemini evaluation has not been executed. It requires the original private `intents.json`, a running API connected only to a disposable test database, and a valid `GEMINI_API_KEY` configured in the API process environment.
+- No Gemini API key was accessed or added to source control. Do not use production Neon for this run.
+
+### Status
+The Phase 6 runner is prepared; real model evaluation and semantic trace review remain open. Keep deployment paused.
+
+
+## Phase 5B — Web checkout integration and Chromium browser smoke (2026-12-25)
+
+### Implemented
+- Removed temporary onboarding `console.log` diagnostics that exposed profile fields and session lifecycle details in the browser console.
+- Connected safe and available menu dishes to the real `POST /api/cart/items` API with add-to-cart feedback, loading state, authentication-expiry handling, and cart refresh.
+- Updated the discovery menu to show why an unsafe dish is blocked and only offer add-to-cart for safe, available dishes.
+- Corrected the web order-preview request to send an explicit JSON `{}` body. Fastify rejects a bodyless POST request when the client sets `Content-Type: application/json`.
+- Corrected the web order client to unwrap the API's `{ order, replayed }` response wrapper before the UI displays order ID and status.
+- Added `scripts/e2e-web-smoke.mjs` and a CI Chromium job using a disposable PostgreSQL service. The script starts real API and Next.js servers; it stubs only the LLM SSE response so CI does not require a paid Gemini key.
+- Browser scenario covers the 390px mobile landing layout, profile onboarding/session creation, SSE tool trace UI, real catalog/menu reads, and a peanut-containing menu item that is visibly blocked with no Add to cart button. It then adds a safe dish, verifies pricing/₹30 delivery fee, previews and places an order, tracks it and cancels it through the real REST API, then places a ₹2,500 high-value order only after the explicit approval endpoint succeeds.
+
+### Verified
+- Push CI passed on commit `ce88b0650f22db76887ee4f09ce6d0dddadbc480`: https://github.com/pranav-viswas/twiggy-genieg/actions/runs/51768230413
+- Fresh migrations, seed twice/idempotency, fixture verifier, typecheck, lint, unit tests, PostgreSQL-backed API/MCP security integration, Chromium install, browser smoke, and full workspace build all passed.
+- The Chromium test specifically logged:
+  - `Browser flow passed: onboarding → stream trace → allergen blocking → cart → preview → order → track → cancel.`
+  - `Browser flow passed: high-value order stays blocked until explicit approval.`
+  - `All Twiggy Genie browser smoke checks passed.`
+
+### Scope and remaining gaps
+- LLM stream content was deterministic and stubbed for the browser CI run; real Gemini connectivity and the live 40-intent evaluation remain pending.
+- The original 40-intent dataset remains private and is not included in CI.
+- Broader Playwright scenarios and full dataset-driven semantic/adversarial evaluation remain to be added.
+
+### Status
+The frontend discovery-to-checkout/order-management smoke journey now passes in Chromium against real API/database services. Continue with broader browser edge cases and live Gemini evaluation; keep deployment paused.
+
+
+## 2026-12-25 — Personal accounts and Gemini provider correction
+
+### Implemented
+- Added personal account registration and login with normalized unique email addresses, 12-character minimum passwords, salted Node.js scrypt password hashes, short-lived per-session Bearer tokens, token-hash-only persistence, current-account inspection, and server-side logout revocation.
+- Kept `POST /api/eval/token` unchanged for the evaluator. Personal accounts and evaluation identities remain distinct.
+- Updated the web app to offer account creation and sign-in, retain the authenticated profile in the tab session, and revoke the server session when logging out.
+- Added PostgreSQL integration coverage for duplicate registration, correct/incorrect password login, two independent account carts, logout revocation, and unaffected second-user sessions. Expanded Chromium E2E to cover signup, logout, and returning-user login.
+- Corrected Gemini function-response messages to use the documented `output` / `error` response envelope; added HTTP-status classification and unit tests.
+- Updated the default Gemini model to `gemini-3.8-flash`. The previous `gemini-2.5-flash` default is no longer the preferred model for new projects under current Google guidance.
+- Added a real two-turn Gemini function-call round-trip diagnostic command: `pnpm --filter @twiggy/api check:gemini`. It uses only a harmless local echo tool and does not access the database or commerce endpoints.
+- Updated local API development startup to load the repository-root `.env` automatically.
+
+### Not yet verified
+- The new account flow and provider changes have been committed to the working branch, but the CI run for the latest head is still required before calling them tested.
+- No real Gemini key has been configured in this execution environment; the new live diagnostic has not been run. A valid key and project access are still required.
+- The full 40-intent evaluation has not been run because it requires the original private dataset and a disposable PostgreSQL database with Gemini configured.
+
+### Boundaries
+- No PR merge, Vercel deployment, Neon production writes, migrations, or production-data changes were performed.
+
+
+## 2026-12-25 — Primary product journey and screenshot UX hardening
+
+### Main product priority
+The first-class demo is now explicitly defined as natural-language request → matching dish cards → user-selected Add to cart → live cart with all-in pricing → explicit preview/confirmation → order placement → tracking/cancellation. Search-only and recommendation requests never silently add or place an order. A user who asks Genie to order something matching constraints may get an automatic dish selection and preview, but final placement still waits for an affirmative confirmation.
+
+### Implemented
+- Added a deterministic backend guard to preserve explicitly stated spice, budget and delivery-time constraints in every `search_restaurants` tool execution. More restrictive model-selected values are preserved. Streaming tool-start events carry the final filters used by the real REST discovery refresh.
+- Added customer-facing human-readable diet/allergen blocking copy. Internal implementation fields such as `veg_type=nonveg` and the security label “Untrusted restaurant description” are no longer shown in the menu. Restaurant descriptions display as ordinary copy; backend untrusted-data isolation remains active.
+- Updated the browser scenario to search for spicy vegetarian food under ₹300 and within 30 minutes, verify returned dish details and enforce the actual delivered-total/ETA bounds, add the dish to the real cart, use the real preview endpoint, and complete order/track/cancel. The separate >₹2,000 approval test uses a higher saved account budget while keeping the explicit request-level ₹300 filter.
+- Fixed preview E2E SSE framing so the mocked model response uses real SSE event separators; the prior test had literal backslash characters, which prevented the preview tool event from being parsed.
+
+### Verified
+- Latest successful CI push run on `af504791bcc6adcd80b29bc8048106c8964e2047`: https://github.com/pranav-viswas/twiggy-genieg/actions/runs/51793043144
+- Shared 5, web 6, database 3 (4 private full-dataset checks skipped), and API 42 tests passed: **56 passed, 4 skipped**.
+- Chromium browser smoke passed: natural-language constraints, matching dish display, humanized peanut block, real cart/preview/order/track/cancel, high-value approval gate, and personal account logout/login.
+- Full TypeScript, ESLint, fresh PostgreSQL migrations/seed verification and workspace build all passed.
+
+### Still open
+- The browser's model SSE is stubbed in CI. The real Gemini tool-call round trip has not yet been validated with a real key.
+- The 40-intent dataset evaluation has not yet been run.
+- No Vercel deployment, PR merge or Neon production write was performed.
+
+
+## Final hardening checkpoint — 2026-12-26 (pre-deployment)
+
+### Completed and verified
+- Personal signup/login, token revocation and per-user profile/cart/order isolation.
+- Deterministic natural-language filters for spice, final budget including delivery, delivery time and minimum rating.
+- Required new-order lifecycle: PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED.
+- Safe dish matches and rating information in sanitized tool summaries for streamed chat.
+- Gemini Helium token-usage capture and evaluation report with 40-intent/13-template rates, task checks, tool calls, latency and estimated token-based cost.
+- Manual GitHub Actions workflow for real Gemini evaluation using the original SHA-256-verified archive and disposable PostgreSQL.
+- Root README, final architecture document and AI usage log.
+
+### Latest pre-deployment verification
+- GitHub Actions [run #51952187077 — success](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/51952187077), commit 9317b492224ba76346a1e43d3ef25cdcb5e80e40.
+- Fresh PostgreSQL migrations, migration-history check, repeat seed, fixture verification, TypeScript, ESLint, unit/API/MCP tests, mobile/desktop Chromium browser smoke, high-value approval + customer confirmation gates, account logout/login and full monorepo build: **passed**.
+- CI stubs only the assistant SSE response; commerce/auth APIs and PostgreSQL are real in the browser test.
+- **Not yet completed:** real Gemini Helium diagnostic and 25/40-intent evaluation. No score has been fabricated.
+- **Deployment status:** no Vercel deployment or Neon production write/migration/seed occurred during this hardening checkpoint.
+
+### Immediate release sequence
+1. Add the repository Actions secret GEMINI_API_KEY (never paste the key into a commit or chat).
+2. Run Gemini Helium evaluation (isolated PostgreSQL) with 2 intents.
+3. If that passes, run 25 intents minimum; run all 40 where quota permits. Review failures and rerun after fixes.
+4. Update docs/EVAL_RESULTS.md with genuine artifact metrics and reviewed examples.
+5. Only after all gates are green, perform one consolidated production release and smoke-test REST, MCP, web chat and checkout.
