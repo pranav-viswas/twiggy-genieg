@@ -247,7 +247,8 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
         "Add a dish to the authenticated user's cart after validating restaurant open status, dish availability, dietary compatibility, allergen safety, and single-restaurant cart rules. Increments cart version and invalidates previous order confirmations.",
       inputSchema: {
         dishId: z.string().trim().min(1).max(64).describe("Dish ID (e.g. D0001)."),
-        quantity: z.number().int().min(1).max(50).describe("Quantity to add (1 to 50)."),
+        quantity: z.number().int().min(0).max(50).describe("ADD uses 1–50; SET uses the exact desired quantity, where 0 removes the dish."),
+        quantityMode: z.enum(["ADD", "SET"]).optional().describe("ADD increments an existing item (default). SET sets the exact quantity; SET with quantity 0 removes it."),
         replaceCart: z
           .boolean()
           .optional()
@@ -259,6 +260,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
         const result = await deps.cartService.addToCart(deps.getAuth(), {
           dishId: args.dishId,
           quantity: args.quantity,
+          quantityMode: args.quantityMode,
           replaceCart: args.replaceCart,
         });
         return okResult(result);
