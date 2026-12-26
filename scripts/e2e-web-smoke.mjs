@@ -353,8 +353,8 @@ async function main() {
     await cart.getByText("Your cart is empty.").waitFor();
 
     const recentOrder = cart.locator(".order-status-panel");
-    await recentOrder.getByRole("button", { name: "Track order" }).click();
-    await recentOrder.getByText("Status: CONFIRMED", { exact: true }).waitFor();
+    await recentOrder.getByRole("button", { name: "Track live updates" }).click();
+    await recentOrder.getByText("Status: PLACED", { exact: true }).waitFor();
     await recentOrder.getByRole("button", { name: "Cancel order" }).click();
     await recentOrder.getByText("Status: CANCELLED", { exact: true }).waitFor();
     assert.equal(
