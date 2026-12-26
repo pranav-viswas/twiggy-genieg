@@ -374,4 +374,44 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
       expect(errEvent.code).toBe("RATE_LIMITED");
     }
   });
+
+  it("never lets the AI place an order without a trusted checkout confirmation", async () => {
+    const provider = new StreamingMockProvider([
+      [
+        {
+          type: "tool_call",
+          toolCall: {
+            id: "place-without-confirmation",
+            name: "place_order",
+            args: {
+              confirmationId: "any-preview-id",
+              idempotencyKey: "chat-order-without-confirmation",
+            },
+          },
+        },
+        { type: "done" },
+      ],
+      [{ type: "text_delta", delta: "Please review and confirm in checkout." }, { type: "done" }],
+    ]);
+    const s = createChatServer(provider);
+    const token = await getToken(s);
+    const response = await s.app.inject({
+      method: "POST",
+      url: "/api/chat",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { messages: [{ role: "user", content: "Place my order now." }] },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const events = parseSseEvents(response.body);
+    const blocked = events.find(
+      (event) => event.type === "tool_error" && event.toolName === "place_order",
+    );
+    expect(blocked?.type).toBe("tool_error");
+    if (blocked?.type === "tool_error") {
+      expect(blocked.errorCode).toBe("EXPLICIT_CONFIRMATION_REQUIRED");
+      expect(blocked.message).toContain("checkout confirmation");
+    }
+  });
+
 });
