@@ -9,10 +9,12 @@ export function CartPanel({
   token,
   onUnauthorized,
   refreshKey = 0,
+  defaultDeliveryAddress = "",
 }: {
   token: string;
   onUnauthorized: () => void;
   refreshKey?: number;
+  defaultDeliveryAddress?: string;
 }) {
   const [cart, setCart] = useState<cartApi.CartViewDto | null>(null);
   const [loading, setLoading] = useState(false);
@@ -24,7 +26,7 @@ export function CartPanel({
   const [success, setSuccess] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState(defaultDeliveryAddress);
   const [placedOrder, setPlacedOrder] = useState<orderApi.OrderDto | null>(null);
   const [tracking, setTracking] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -57,6 +59,10 @@ export function CartPanel({
       setLoading(false);
     }
   }, [token, handleAuthError]);
+
+  useEffect(() => {
+    setDeliveryAddress(defaultDeliveryAddress);
+  }, [defaultDeliveryAddress]);
 
   useEffect(() => {
     setPreview(null);
