@@ -222,7 +222,7 @@ export function CartPanel({
       </div>
 
       {error ? <div className="alert alert-error" role="alert">{error}</div> : null}
-      {success ? <div className="alert alert-success" role="status">{success}</div> : null}
+      {success ? <div className="alert alert-info" role="status">{success}</div> : null}
       {empty ? <p style={{ color: "var(--charcoal-500)" }}>Your cart is empty. Add a dish from a restaurant menu to get started.</p> : null}
       {!empty && cart.restaurant ? <p><strong>{cart.restaurant.name}</strong></p> : null}
 
