@@ -606,3 +606,32 @@ describe("M2 multi-turn cart quantity edits", () => {
     expect(cart.items).toHaveLength(0);
   });
 });
+
+
+describe("M2 checkout address binding", () => {
+  it("shows the saved delivery address in preview and snapshots it into the order", async () => {
+    const f = buildFixture();
+    const registration = await f.authService.registerAccount({
+      name: "Address Test",
+      email: "address-test@example.test",
+      password: "Secure-address-password-123",
+      address: "24 Food Street, Bengaluru",
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500,
+    });
+    const auth = await f.authService.verifyBearerToken(registration.token);
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+
+    const preview = await f.orderService.previewOrder(auth);
+    expect(preview.deliveryAddress).toBe("24 Food Street, Bengaluru");
+
+    const placed = await f.orderService.placeOrder(auth, {
+      confirmationId: preview.confirmationId,
+      idempotencyKey: "saved-address-order",
+    });
+    expect(placed.order.deliveryAddress).toBe("24 Food Street, Bengaluru");
+    expect(placed.order.events[0]?.status).toBe("PLACED");
+  });
+});
