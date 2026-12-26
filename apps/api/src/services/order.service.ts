@@ -707,6 +707,48 @@ export class OrderService {
     }
   }
 
+  /**
+   * Builds a compact, user-scoped preference memory from previous non-cancelled orders.
+   * This is context for "my usual" requests only; current explicit constraints always win.
+   */
+  async getPreferenceMemory(auth: AuthContext): Promise<{
+    ordersConsidered: number;
+    favoriteDishes: Array<{ name: string; quantity: number; orderCount: number; lastOrderedAt: Date }>;
+  }> {
+    const orders = await this.db.order.findMany({
+      where: { userId: auth.userId, status: { not: "CANCELLED" } },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      include: { items: true },
+    });
+    const favorites = new Map<string, { name: string; quantity: number; orderCount: number; lastOrderedAt: Date }>();
+    for (const order of orders) {
+      for (const item of order.items) {
+        const name = String(item.dishNameSnapshot ?? "").replace(/[\\u0000-\\u001f]/g, " ").trim().slice(0, 100);
+        if (!name) continue;
+        const key = name.toLowerCase();
+        const existing = favorites.get(key);
+        if (existing) {
+          existing.quantity += item.quantity;
+          existing.orderCount += 1;
+        } else {
+          favorites.set(key, {
+            name,
+            quantity: item.quantity,
+            orderCount: 1,
+            lastOrderedAt: order.createdAt,
+          });
+        }
+      }
+    }
+    return {
+      ordersConsidered: orders.length,
+      favoriteDishes: [...favorites.values()]
+        .sort((a, b) => b.orderCount - a.orderCount || b.quantity - a.quantity || b.lastOrderedAt.getTime() - a.lastOrderedAt.getTime())
+        .slice(0, 5),
+    };
+  }
+
   /** Tracks an order belonging strictly to the authenticated user (prevents IDOR). */
   async trackOrder(auth: AuthContext, orderId: string): Promise<OrderDto> {
     const order = await this.db.order.findFirst({
