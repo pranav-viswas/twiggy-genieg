@@ -35,6 +35,10 @@ export function CartPanel({
   const unauthorizedRef = useRef(false);
   const trackingAbortRef = useRef<AbortController | null>(null);
 
+  useEffect(() => () => {
+    trackingAbortRef.current?.abort();
+  }, []);
+
   const handleAuthError = useCallback(
     (err: unknown) => {
       if (err instanceof ApiClientError && err.status === 401) {
