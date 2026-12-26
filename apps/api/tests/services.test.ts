@@ -562,6 +562,7 @@ describe("G2 user-scoped order preference memory", () => {
     expect(memory.ordersConsidered).toBe(2);
     expect(memory.favoriteDishes[0]).toMatchObject({
       name: "Idli Sambar",
+      restaurantName: "Chaat Hub 1",
       quantity: 2,
       orderCount: 2,
     });
