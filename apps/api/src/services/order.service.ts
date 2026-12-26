@@ -731,7 +731,14 @@ export class OrderService {
     for (const order of orders) {
       const restaurantName = String(order.restaurant?.name ?? "Unknown restaurant").slice(0, 100);
       for (const item of order.items) {
-        const name = String(item.dishNameSnapshot ?? "").replace(/[\x00-\x1F\x7F]/g, " ").trim().slice(0, 100);
+        const name = [...String(item.dishNameSnapshot ?? "")]
+          .filter((character) => {
+            const code = character.charCodeAt(0);
+            return code >= 32 && code !== 127;
+          })
+          .join("")
+          .trim()
+          .slice(0, 100);
         if (!name) continue;
         const key = `${order.restaurantId}:${name.toLowerCase()}`;
         const existing = favorites.get(key);
