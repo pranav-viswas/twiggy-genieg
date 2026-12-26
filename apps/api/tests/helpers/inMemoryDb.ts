@@ -597,21 +597,26 @@ export function createInMemoryDb(seed?: {
         where: { id: string };
         data: {
           status?: OrderRow["status"];
-          events?: { create?: { status: OrderEventRow["status"]; note?: string } };
+          events?: { create?: { status: OrderEventRow["status"]; note?: string; createdAt?: Date } | Array<{ status: OrderEventRow["status"]; note?: string; createdAt?: Date }> };
         };
         include?: Record<string, unknown>;
       }) {
         const order = orders.get(args.where.id)!;
         if (args.data.status) order.status = args.data.status;
         if (args.data.events?.create) {
-          const eventId = crypto.randomUUID();
-          orderEvents.set(eventId, {
-            id: eventId,
-            orderId: order.id,
-            status: args.data.events.create.status,
-            note: args.data.events.create.note ?? null,
-            createdAt: new Date(Date.now()),
-          });
+          const newEvents = Array.isArray(args.data.events.create)
+            ? args.data.events.create
+            : [args.data.events.create];
+          for (const event of newEvents) {
+            const eventId = crypto.randomUUID();
+            orderEvents.set(eventId, {
+              id: eventId,
+              orderId: order.id,
+              status: event.status,
+              note: event.note ?? null,
+              createdAt: event.createdAt ?? new Date(Date.now()),
+            });
+          }
         }
         return attachOrder(order, args.include);
       },
