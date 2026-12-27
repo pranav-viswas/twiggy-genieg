@@ -1,10 +1,6 @@
 "use client";
 
-export interface DeliveryRouteCoordinates {
-  restaurant: { lat: number; lng: number };
-  delivery: { lat: number; lng: number };
-  straightLineDistanceKm: number;
-}
+import type { DeliveryRouteDto } from "@/lib/order";
 
 export function DeliveryRouteMap({
   route,
@@ -12,7 +8,7 @@ export function DeliveryRouteMap({
   deliveryAddress,
   etaMinutes,
 }: {
-  route: DeliveryRouteCoordinates | null | undefined;
+  route: DeliveryRouteDto | null | undefined;
   restaurantName: string;
   deliveryAddress: string | null;
   etaMinutes: number;
