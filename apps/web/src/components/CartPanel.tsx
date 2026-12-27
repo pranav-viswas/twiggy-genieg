@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiClientError } from "@/lib/api";
+import { ApiClientError, saveDeliveryLocation } from "@/lib/api";
 import * as cartApi from "@/lib/cart";
 import * as orderApi from "@/lib/order";
+import { DeliveryRouteMap } from "@/components/DeliveryRouteMap";
 
 export function CartPanel({
   token,
@@ -11,6 +12,7 @@ export function CartPanel({
   agentPreview,
   agentOrderId,
   agentOrderRefreshKey = 0,
+  onOrderPlaced,
   onUnauthorized,
   refreshKey = 0,
   notice,
@@ -20,6 +22,7 @@ export function CartPanel({
   agentPreview?: orderApi.OrderPreviewDto | null;
   agentOrderId?: string | null;
   agentOrderRefreshKey?: number;
+  onOrderPlaced?: (order: orderApi.OrderDto) => void;
   onUnauthorized: () => void;
   refreshKey?: number;
   notice?: string | null;
@@ -37,6 +40,14 @@ export function CartPanel({
   const [orderActionBusy, setOrderActionBusy] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [locationBusy, setLocationBusy] = useState(false);
+  const [locationStatus, setLocationStatus] = useState<string | null>(null);
+  const [lastRoutePreview, setLastRoutePreview] = useState<{
+    route: orderApi.DeliveryRouteDto | null;
+    restaurantName: string;
+    deliveryAddress: string | null;
+    etaMinutes: number;
+  } | null>(null);
   const unauthorizedRef = useRef(false);
 
   const handleAuthError = useCallback(
@@ -71,10 +82,18 @@ export function CartPanel({
 
   useEffect(() => {
     setPreview(agentPreview ?? null);
+    if (agentPreview) {
+      setLastRoutePreview({
+        route: agentPreview.deliveryRoute,
+        restaurantName: agentPreview.restaurant.name,
+        deliveryAddress: agentPreview.deliveryAddress ?? deliveryAddress ?? null,
+        etaMinutes: agentPreview.etaMinutes,
+      });
+    }
     setApprovalToken(null);
     setIdempotencyKey(agentPreview ? crypto.randomUUID() : null);
     setConfirmed(false);
-  }, [agentPreview]);
+  }, [agentPreview, deliveryAddress]);
 
   useEffect(() => {
     if (!agentOrderId) return;
@@ -142,13 +161,67 @@ export function CartPanel({
     setError(null);
     setSuccess(null);
     try {
-      setPreview(await orderApi.previewOrder(token));
+      const nextPreview = await orderApi.previewOrder(token);
+      setPreview(nextPreview);
+      setLastRoutePreview({
+        route: nextPreview.deliveryRoute,
+        restaurantName: nextPreview.restaurant.name,
+        deliveryAddress: nextPreview.deliveryAddress ?? deliveryAddress ?? null,
+        etaMinutes: nextPreview.etaMinutes,
+      });
       setApprovalToken(null);
       setConfirmed(false);
       setIdempotencyKey(crypto.randomUUID());
     } catch (err) {
       if (!handleAuthError(err)) setError(err instanceof Error ? err.message : "Failed to preview order.");
     }
+  };
+
+  const handleSaveDeliveryPin = () => {
+    setLocationStatus(null);
+    if (locationBusy) return;
+    if (!navigator.geolocation) {
+      setLocationStatus("Location services are not available in this browser.");
+      return;
+    }
+    setLocationBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          await saveDeliveryLocation(token, position.coords.latitude, position.coords.longitude);
+          setLocationStatus("Delivery pin saved. Refresh the order preview to see your route.");
+          if (cart && cart.items.length > 0) {
+            const nextPreview = await orderApi.previewOrder(token);
+            setPreview(nextPreview);
+            setLastRoutePreview({
+              route: nextPreview.deliveryRoute,
+              restaurantName: nextPreview.restaurant.name,
+              deliveryAddress: nextPreview.deliveryAddress ?? deliveryAddress ?? null,
+              etaMinutes: nextPreview.etaMinutes,
+            });
+            setApprovalToken(null);
+            setConfirmed(false);
+            setIdempotencyKey(crypto.randomUUID());
+            setSuccess("Delivery pin updated. Review the refreshed route and order total.");
+          }
+        } catch (err) {
+          if (!handleAuthError(err)) {
+            setLocationStatus(err instanceof Error ? err.message : "Could not save delivery pin.");
+          }
+        } finally {
+          setLocationBusy(false);
+        }
+      },
+      (locationError) => {
+        setLocationStatus(
+          locationError.code === locationError.PERMISSION_DENIED
+            ? "Location permission was denied. You can still order using your saved address."
+            : "Could not read your location. Check browser location settings and try again.",
+        );
+        setLocationBusy(false);
+      },
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 },
+    );
   };
 
   const handleApprove = async () => {
@@ -183,6 +256,13 @@ export function CartPanel({
         deliveryAddress,
       );
       setPlacedOrder(order);
+      setLastRoutePreview({
+        route: preview.deliveryRoute,
+        restaurantName: preview.restaurant.name,
+        deliveryAddress: preview.deliveryAddress ?? deliveryAddress ?? null,
+        etaMinutes: preview.etaMinutes,
+      });
+      onOrderPlaced?.(order);
       setSuccess(`Order placed: ${order.id} (${order.status})`);
       setPreview(null);
       setApprovalToken(null);
@@ -261,6 +341,14 @@ export function CartPanel({
           <div>Status: {placedOrder.status}</div>
           <div>Total: ₹{(placedOrder.totalPaise / 100).toFixed(2)}</div>
           {placedOrder.deliveryAddress ? <div>Delivering to: {placedOrder.deliveryAddress}</div> : null}
+          {lastRoutePreview ? (
+            <DeliveryRouteMap
+              route={lastRoutePreview.route}
+              restaurantName={lastRoutePreview.restaurantName}
+              deliveryAddress={lastRoutePreview.deliveryAddress}
+              etaMinutes={lastRoutePreview.etaMinutes}
+            />
+          ) : null}
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
             <button
               className="btn btn-ghost btn-sm"
@@ -311,6 +399,12 @@ export function CartPanel({
           {cart.etaMinutes !== null ? <div>ETA: {cart.etaMinutes} min</div> : null}
         </div>
       ) : null}
+      <div className="delivery-location-actions">
+        <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveDeliveryPin} disabled={locationBusy}>
+          {locationBusy ? "Saving location…" : "Use my current location for delivery map"}
+        </button>
+        {locationStatus ? <span className="field-hint" role="status">{locationStatus}</span> : null}
+      </div>
       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
         {!empty ? <button className="btn btn-ghost btn-sm" type="button" onClick={handleClear} disabled={mutating}>Clear</button> : null}
         {!empty ? <button className="btn btn-primary btn-sm" type="button" onClick={handlePreview} disabled={mutating || !cart.withinBudget}>Preview order</button> : null}
@@ -320,6 +414,12 @@ export function CartPanel({
           <strong>Order preview</strong>
           <div>Delivering to: {preview.deliveryAddress ?? deliveryAddress ?? "No saved address"}</div>
           <div>ETA: {preview.etaMinutes} minutes</div>
+          <DeliveryRouteMap
+            route={preview.deliveryRoute}
+            restaurantName={preview.restaurant.name}
+            deliveryAddress={preview.deliveryAddress ?? deliveryAddress ?? null}
+            etaMinutes={preview.etaMinutes}
+          />
           <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem", padding: "0.55rem 0", borderTop: "1px solid var(--border-soft)", borderBottom: "1px solid var(--border-soft)" }}>
             {preview.items.map((item) => (
               <div key={item.dishId} style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", fontSize: "0.84rem" }}>
