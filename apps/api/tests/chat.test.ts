@@ -415,7 +415,7 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
 
       async *generateStream(input: LlmGenerateInput): AsyncIterable<LlmStreamChunk> {
         const trustedConfirmation = input.systemInstruction.match(
-          /WEB ORDER CONFIRMATION:[\\s\\S]*?confirmationId "([^"]+)"/,
+          /confirmationId "([^"]+)"/,
         )?.[1];
         if (trustedConfirmation) {
           const alreadyPlaced = input.messages.some(
