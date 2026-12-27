@@ -616,4 +616,66 @@ describe("Phase 2A Core Domain Services", () => {
     expect(preview.deliveryRoute?.straightLineDistanceKm).toBeGreaterThan(0);
   });
 
+  it("authorizes a separate chat yes only after the exact low-value preview was shown", async () => {
+    const f = buildFixture();
+    const user = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await f.authService.verifyBearerToken(user.token);
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await f.orderService.previewOrder(auth);
+
+    expect(await f.orderService.getLatestPendingConfirmationId(auth)).toBeNull();
+    expect(await f.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId)).toBeNull();
+
+    expect(await f.orderService.markPreviewPrompted(auth, preview.confirmationId)).toBe(true);
+    expect(await f.orderService.getLatestPendingConfirmationId(auth)).toBe(preview.confirmationId);
+    expect(await f.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId)).toBe(
+      "explicit-chat-confirmation",
+    );
+
+    const otherUser = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const otherAuth = await f.authService.verifyBearerToken(otherUser.token);
+    expect(await f.orderService.getLatestPendingConfirmationId(otherAuth)).toBeNull();
+    expect(await f.orderService.getChatConfirmationAuthorization(otherAuth, preview.confirmationId)).toBeNull();
+
+    // Any cart mutation invalidates the authority to confirm the old preview.
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    expect(await f.orderService.getLatestPendingConfirmationId(auth)).toBeNull();
+    expect(await f.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId)).toBeNull();
+  });
+
+  it("requires independent high-value HMAC approval even after a chat yes was shown", async () => {
+    const f = buildFixture();
+    const user = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await f.authService.verifyBearerToken(user.token);
+    await f.cartService.addToCart(auth, { dishId: "D0006", quantity: 1 });
+    const preview = await f.orderService.previewOrder(auth);
+    expect(preview.requiresHighValueApproval).toBe(true);
+
+    expect(await f.orderService.markPreviewPrompted(auth, preview.confirmationId)).toBe(true);
+    expect(await f.orderService.getLatestPendingConfirmationId(auth)).toBe(preview.confirmationId);
+    expect(await f.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId)).toBeNull();
+
+    const approval = await f.orderService.approveHighValueOrder(auth, {
+      confirmationId: preview.confirmationId,
+      expectedCartVersion: preview.cartVersion,
+      expectedTotalPaise: preview.totalPaise,
+      method: "explicit_user_action",
+    });
+    expect(await f.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId)).toBe(
+      approval.approvalToken,
+    );
+  });
+
 });
