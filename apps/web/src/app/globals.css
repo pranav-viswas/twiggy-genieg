@@ -1018,3 +1018,212 @@ textarea {
   font-size: 1.7rem;
   line-height: 1;
 }
+
+
+/* Cart, recent order, and account preference memory */
+.cart-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.cart-panel-card,
+.order-summary-card,
+.preference-memory-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.order-summary-header,
+.preference-memory-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.order-summary-header h3,
+.preference-memory-header h3 {
+  margin: 0.1rem 0 0.2rem;
+  font-size: 1.2rem;
+}
+
+.order-summary-id {
+  display: inline-block;
+  color: var(--charcoal-500);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-summary-restaurant {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--forest-800);
+  font-size: 0.9rem;
+}
+
+.order-summary-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.order-summary-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.65rem 0.55rem;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-muted);
+}
+
+.order-summary-stat span {
+  color: var(--charcoal-500);
+  font-size: 0.7rem;
+}
+
+.order-summary-stat strong {
+  color: var(--forest-900);
+  font-size: 0.94rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.order-summary-address {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.order-summary-address strong {
+  color: var(--charcoal-500);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.order-summary-items {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.6rem 0;
+  margin: 0;
+  border-top: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.order-summary-items li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--charcoal-700);
+  font-size: 0.82rem;
+}
+
+.order-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.preference-memory-header .field-hint {
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+}
+
+.preference-memory-card > .field-hint {
+  line-height: 1.45;
+}
+
+.preference-memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.preference-memory-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-muted);
+}
+
+.preference-memory-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.preference-memory-copy > strong {
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.preference-memory-copy > span {
+  color: var(--charcoal-500);
+  font-size: 0.69rem;
+}
+
+.preference-memory-items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  margin-top: 0.2rem;
+  color: var(--forest-800);
+  font-size: 0.76rem;
+}
+
+.preference-memory-ask {
+  flex: 0 0 auto;
+}
+
+.preference-memory-empty,
+.preference-memory-error {
+  padding: 0.7rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-muted);
+  color: var(--charcoal-500);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.preference-memory-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+@media (max-width: 480px) {
+  .order-summary-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .order-summary-stats .order-summary-stat:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .preference-memory-row {
+    align-items: flex-start;
+  }
+
+  .preference-memory-ask {
+    padding-inline: 0.55rem;
+    white-space: nowrap;
+  }
+}

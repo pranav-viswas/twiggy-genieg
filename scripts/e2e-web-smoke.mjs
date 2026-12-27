@@ -473,17 +473,25 @@ async function main() {
     assert.ok(Number.isFinite(previewEta) && previewEta <= 30, "The real order preview ETA must meet the 30-minute limit.");
     await cart.locator('input[type="checkbox"]').check();
     await cart.getByRole("button", { name: "Place order" }).click();
-    await cart.getByText(/Order placed: .* \(PLACED\)/).waitFor();
-    // Order status updates are chat messages, not cart-panel content.
+    // The receipt is a sibling card directly below Cart, not nested inside it.
+    const recentOrder = page.getByRole("region", { name: "Recent order" });
+    await recentOrder.waitFor();
+    await recentOrder.getByText("PLACED", { exact: true }).waitFor();
+    await recentOrder.locator(".order-summary-address").getByText("12 CI Test Street, Bengaluru").waitFor();
+    // Order status updates are chat messages as well as updates to the receipt.
     await page.getByText(/Live order update · Placed/).waitFor({ timeout: 12_000 });
-    await cart.getByText("Delivering to: 12 CI Test Street, Bengaluru").waitFor();
-    await cart.getByText("Your cart is empty.").waitFor();
+    await cart.getByText("Your cart is empty. Your latest order is shown below.").waitFor();
 
-    const recentOrder = cart.locator(".order-status-panel");
+    // G2 is visible and is backed by the authenticated account's real order history.
+    const usuals = page.getByRole("region", { name: "Your usuals" });
+    await usuals.getByText("Twiggy CI Kitchen", { exact: true }).waitFor({ timeout: 12_000 });
+    await usuals.getByText("CI Spicy Paneer Wrap").waitFor();
+    await usuals.getByRole("button", { name: "Ask Genie" }).waitFor();
+
     await recentOrder.getByRole("button", { name: "Track order" }).click();
-    await recentOrder.getByText("Status: PLACED", { exact: true }).waitFor();
+    await recentOrder.getByText("PLACED", { exact: true }).waitFor();
     await recentOrder.getByRole("button", { name: "Cancel order" }).click();
-    await recentOrder.getByText("Status: CANCELLED", { exact: true }).waitFor();
+    await recentOrder.getByText("CANCELLED", { exact: true }).waitFor();
     assert.equal(
       await recentOrder.getByRole("button", { name: "Cancel order" }).count(),
       0,
@@ -518,7 +526,8 @@ async function main() {
       "Place order should unlock only after both high-value approval and explicit customer confirmation.",
     );
     await placeButton.click();
-    await cart.getByText(/Order placed: .* \(PLACED\)/).waitFor();
+    await recentOrder.getByText("PLACED", { exact: true }).waitFor();
+    await recentOrder.getByText("CI Celebration Platter").waitFor();
     log("Browser flow passed: high-value order stays blocked until explicit approval.");
 
     // Confirm that logging out revokes the bearer token and an existing person can log back in.

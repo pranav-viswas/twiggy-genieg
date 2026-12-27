@@ -27,6 +27,7 @@ export function CartPanel({
   refreshKey = 0,
   notice,
   onOrderStatusUpdate,
+  onAskGenie,
 }: {
   token: string;
   deliveryAddress?: string;
@@ -38,6 +39,7 @@ export function CartPanel({
   refreshKey?: number;
   notice?: string | null;
   onOrderStatusUpdate?: (update: orderApi.LiveOrderStatus) => void;
+  onAskGenie?: (prompt: string) => void;
 }) {
   const [cart, setCart] = useState<cartApi.CartViewDto | null>(null);
   const cartRef = useRef<cartApi.CartViewDto | null>(null);
@@ -60,6 +62,9 @@ export function CartPanel({
   const [success, setSuccess] = useState<string | null>(null);
   const [placedOrder, setPlacedOrder] = useState<orderApi.OrderDto | null>(null);
   const [orderActionBusy, setOrderActionBusy] = useState(false);
+  const [preferenceMemory, setPreferenceMemory] = useState<orderApi.PreferenceMemoryDto | null>(null);
+  const [preferencesLoading, setPreferencesLoading] = useState(true);
+  const [preferencesError, setPreferencesError] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [locationBusy, setLocationBusy] = useState(false);
@@ -86,6 +91,20 @@ export function CartPanel({
     [onUnauthorized],
   );
 
+  const refreshPreferenceMemory = useCallback(async () => {
+    setPreferencesLoading(true);
+    try {
+      setPreferenceMemory(await orderApi.getPreferenceMemory(token));
+      setPreferencesError(null);
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setPreferencesError(err instanceof Error ? err.message : "Could not load your saved usuals.");
+      }
+    } finally {
+      setPreferencesLoading(false);
+    }
+  }, [token, handleAuthError]);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -101,6 +120,10 @@ export function CartPanel({
   useEffect(() => {
     void refresh();
   }, [refresh, refreshKey]);
+
+  useEffect(() => {
+    void refreshPreferenceMemory();
+  }, [refreshPreferenceMemory]);
 
   useEffect(() => {
     setPreview(agentPreview ?? null);
@@ -125,6 +148,7 @@ export function CartPanel({
       .then((order) => {
         if (!active) return;
         setPlacedOrder(order);
+        void refreshPreferenceMemory();
         // Publish the confirmed initial state to chat immediately; SSE will
         // replace this same chat entry as later server statuses arrive.
         onOrderStatusUpdate?.(toLiveOrderStatus(order));
@@ -142,7 +166,7 @@ export function CartPanel({
     return () => {
       active = false;
     };
-  }, [agentOrderId, agentOrderRefreshKey, token, handleAuthError, onOrderStatusUpdate]);
+  }, [agentOrderId, agentOrderRefreshKey, token, handleAuthError, onOrderStatusUpdate, refreshPreferenceMemory]);
 
   const activeOrderId = placedOrder?.id ?? null;
   useEffect(() => {
@@ -358,6 +382,7 @@ export function CartPanel({
         deliveryAddress,
       );
       setPlacedOrder(order);
+      await refreshPreferenceMemory();
       onOrderStatusUpdate?.(toLiveOrderStatus(order));
       setLastRoutePreview({
         route: preview.deliveryRoute,
@@ -372,6 +397,7 @@ export function CartPanel({
       setIdempotencyKey(null);
       setConfirmed(false);
       await refresh();
+      await refreshPreferenceMemory();
     } catch (err) {
       if (!handleAuthError(err)) setError(err instanceof Error ? err.message : "Order failed.");
     } finally {
@@ -407,6 +433,7 @@ export function CartPanel({
         "Cancelled by user in Twiggy Genie.",
       );
       setPlacedOrder(cancelled);
+      await refreshPreferenceMemory();
       onOrderStatusUpdate?.(toLiveOrderStatus(cancelled));
       setSuccess(`Order cancelled: ${cancelled.id} (${cancelled.status})`);
     } catch (err) {
@@ -428,58 +455,15 @@ export function CartPanel({
   }
 
   return (
-    <div className="card card-padded" style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+    <div className="cart-stack">
+      <section className="card card-padded cart-panel-card" aria-label="Cart">
       <h3 style={{ margin: 0 }}>Cart</h3>
-      {notice ? <div className="alert alert-info" role="status">{notice}</div> : null}
-      {error ? <div className="alert alert-error">{error} <button className="btn btn-ghost btn-sm" onClick={() => void refresh()}>Retry</button></div> : null}
-      {success ? <div className="alert alert-info">{success}</div> : null}
-      {placedOrder ? (
-        <div
-          className="order-status-panel"
-          role="region"
-          aria-label="Recent order"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.5rem",
-            borderTop: "1px solid var(--border-soft)",
-            paddingTop: "0.75rem",
-          }}
-        >
-          <strong>Recent order</strong>
-          <div>Order ID: {placedOrder.id}</div>
-          <div>Status: {placedOrder.status}</div>
-          <div>Total: ₹{(placedOrder.totalPaise / 100).toFixed(2)}</div>
-          {placedOrder.deliveryAddress ? <div>Delivering to: {placedOrder.deliveryAddress}</div> : null}
-          {lastRoutePreview ? (
-            <DeliveryRouteMap
-              route={lastRoutePreview.route}
-              restaurantName={lastRoutePreview.restaurantName}
-              deliveryAddress={lastRoutePreview.deliveryAddress}
-              etaMinutes={lastRoutePreview.etaMinutes}
-            />
-          ) : null}
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-            <button
-              className="btn btn-ghost btn-sm"
-              type="button" onClick={() => void handleTrackOrder()}
-              disabled={orderActionBusy}
-            >
-              {orderActionBusy ? "Please wait…" : "Track order"}
-            </button>
-            {placedOrder.status === "PLACED" || placedOrder.status === "ACCEPTED" || placedOrder.status === "PREPARING" ? (
-              <button
-                className="btn btn-ghost btn-sm"
-                type="button" onClick={() => void handleCancelOrder()}
-                disabled={orderActionBusy}
-              >
-                Cancel order
-              </button>
-            ) : null}
-          </div>
-        </div>
+      {notice && !notice.startsWith("Genie placed your confirmed order") ? (
+        <div className="alert alert-info" role="status">{notice}</div>
       ) : null}
-      {empty ? <p>Your cart is empty.</p> : null}
+      {error ? <div className="alert alert-error">{error} <button className="btn btn-ghost btn-sm" onClick={() => void refresh()}>Retry</button></div> : null}
+      {success && !placedOrder ? <div className="alert alert-info">{success}</div> : null}
+      {empty ? <p>{placedOrder ? "Your cart is empty. Your latest order is shown below." : "Your cart is empty."}</p> : null}
       {!empty && cart.restaurant ? <p><strong>{cart.restaurant.name}</strong></p> : null}
       {!empty && !cart.withinBudget ? <div className="alert alert-warning" role="alert">Your cart exceeds your saved budget. Reduce the quantity or remove an item before checkout.</div> : null}
       {cartUpdating ? <p role="status" aria-live="polite" className="field-hint">Updating cart…</p> : null}
@@ -536,12 +520,14 @@ export function CartPanel({
           {cart.etaMinutes !== null ? <div>ETA: {cart.etaMinutes} min</div> : null}
         </div>
       ) : null}
-      <div className="delivery-location-actions">
-        <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveDeliveryPin} disabled={locationBusy}>
-          {locationBusy ? "Saving location…" : "Use my current location for delivery map"}
-        </button>
-        {locationStatus ? <span className="field-hint" role="status">{locationStatus}</span> : null}
-      </div>
+      {!empty ? (
+        <div className="delivery-location-actions">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveDeliveryPin} disabled={locationBusy}>
+            {locationBusy ? "Saving location…" : "Use my current location for delivery map"}
+          </button>
+          {locationStatus ? <span className="field-hint" role="status">{locationStatus}</span> : null}
+        </div>
+      ) : null}
       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
         {!empty ? <button className="btn btn-ghost btn-sm" type="button" onClick={handleClear} disabled={mutating}>Clear</button> : null}
         {!empty ? <button className="btn btn-primary btn-sm" type="button" onClick={handlePreview} disabled={mutating || !cart.withinBudget}>Preview order</button> : null}
@@ -593,6 +579,144 @@ export function CartPanel({
           </button>
         </div>
       ) : null}
+      </section>
+
+      {placedOrder ? (
+        <section className="card card-padded order-summary-card" role="region" aria-label="Recent order">
+          <div className="order-summary-header">
+            <div>
+              <span className="field-hint">ORDER CONFIRMATION</span>
+              <h3>Recent order</h3>
+              <span className="order-summary-id" title={placedOrder.id}>
+                Order #{placedOrder.id.slice(0, 8).toUpperCase()}
+              </span>
+              {lastRoutePreview?.restaurantName ? (
+                <strong className="order-summary-restaurant">{lastRoutePreview.restaurantName}</strong>
+              ) : null}
+            </div>
+            <span className={`badge ${placedOrder.status === "CANCELLED" ? "badge-warning" : "badge-forest"}`}>
+              {placedOrder.status.replaceAll("_", " ")}
+            </span>
+          </div>
+
+          <div className="order-summary-stats">
+            <div className="order-summary-stat">
+              <span>Order total</span>
+              <strong>₹{(placedOrder.totalPaise / 100).toFixed(2)}</strong>
+            </div>
+            <div className="order-summary-stat">
+              <span>Delivery ETA</span>
+              <strong>{placedOrder.etaMinutes} min</strong>
+            </div>
+            <div className="order-summary-stat">
+              <span>Items</span>
+              <strong>{placedOrder.items.reduce((sum, item) => sum + item.quantity, 0)}</strong>
+            </div>
+          </div>
+
+          {placedOrder.deliveryAddress ? (
+            <p className="order-summary-address">
+              <strong>Delivering to</strong>
+              <span>{placedOrder.deliveryAddress}</span>
+            </p>
+          ) : null}
+
+          <ul className="order-summary-items" aria-label="Ordered items">
+            {placedOrder.items.map((item, index) => (
+              <li key={`${item.dishId}-${index}`}>
+                <span>{item.dishNameSnapshot} × {item.quantity}</span>
+              </li>
+            ))}
+          </ul>
+
+          {lastRoutePreview ? (
+            <DeliveryRouteMap
+              route={lastRoutePreview.route}
+              restaurantName={lastRoutePreview.restaurantName}
+              deliveryAddress={lastRoutePreview.deliveryAddress}
+              etaMinutes={lastRoutePreview.etaMinutes}
+            />
+          ) : null}
+
+          <div className="order-summary-actions">
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              onClick={() => void handleTrackOrder()}
+              disabled={orderActionBusy}
+            >
+              {orderActionBusy ? "Refreshing…" : "Track order"}
+            </button>
+            {placedOrder.status === "PLACED" || placedOrder.status === "ACCEPTED" || placedOrder.status === "PREPARING" ? (
+              <button
+                className="btn btn-ghost btn-sm"
+                type="button"
+                onClick={() => void handleCancelOrder()}
+                disabled={orderActionBusy}
+              >
+                Cancel order
+              </button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="card card-padded preference-memory-card" role="region" aria-label="Your usuals">
+        <div className="preference-memory-header">
+          <div>
+            <span className="field-hint">G2 · PRIVATE TO YOUR ACCOUNT</span>
+            <h3>Your usuals</h3>
+          </div>
+          {preferenceMemory && preferenceMemory.previousOrders > 0 ? (
+            <span className="badge badge-neutral">{preferenceMemory.previousOrders} orders</span>
+          ) : null}
+        </div>
+        <p className="field-hint">
+          Genie learns restaurant-specific favourites from your non-cancelled orders. Your history is not shared with other accounts.
+        </p>
+
+        {preferencesLoading ? <p className="field-hint" role="status">Loading your usuals…</p> : null}
+        {preferencesError ? (
+          <div className="preference-memory-error" role="status">
+            <span>{preferencesError}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void refreshPreferenceMemory()}>
+              Retry
+            </button>
+          </div>
+        ) : null}
+        {!preferencesLoading && !preferencesError && (!preferenceMemory || preferenceMemory.previousOrders === 0) ? (
+          <p className="preference-memory-empty">
+            Your usuals will appear here after your first order. Genie will keep favourites separate for each restaurant.
+          </p>
+        ) : null}
+        {preferenceMemory?.restaurantUsuals?.length ? (
+          <div className="preference-memory-list">
+            {preferenceMemory.restaurantUsuals.slice(0, 3).map((restaurant) => (
+              <div className="preference-memory-row" key={restaurant.restaurant}>
+                <div className="preference-memory-copy">
+                  <strong>{restaurant.restaurant}</strong>
+                  <span>{restaurant.orders} previous {restaurant.orders === 1 ? "order" : "orders"}</span>
+                  <div className="preference-memory-items">
+                    {restaurant.items.slice(0, 2).map((item) => (
+                      <span key={item.name}>
+                        {item.name} · {item.orders}×
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm preference-memory-ask"
+                  disabled={!onAskGenie}
+                  onClick={() => onAskGenie?.(`My usual from ${restaurant.restaurant}`)}
+                >
+                  Ask Genie
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }
