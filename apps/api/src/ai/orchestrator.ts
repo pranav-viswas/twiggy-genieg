@@ -156,6 +156,24 @@ export function summarizeToolResultForClient(
         totalRupees: obj.totalRupees ?? 0,
         etaMinutes: obj.etaMinutes ?? null,
         deliveryAddress: obj.deliveryAddress ?? null,
+        deliveryRoute:
+          typeof obj.deliveryRoute === "object" && obj.deliveryRoute !== null
+            ? {
+                restaurant: {
+                  lat: (obj.deliveryRoute as Record<string, unknown>).restaurant &&
+                    ((obj.deliveryRoute as Record<string, unknown>).restaurant as Record<string, unknown>).lat,
+                  lng: (obj.deliveryRoute as Record<string, unknown>).restaurant &&
+                    ((obj.deliveryRoute as Record<string, unknown>).restaurant as Record<string, unknown>).lng,
+                },
+                delivery: {
+                  lat: (obj.deliveryRoute as Record<string, unknown>).delivery &&
+                    ((obj.deliveryRoute as Record<string, unknown>).delivery as Record<string, unknown>).lat,
+                  lng: (obj.deliveryRoute as Record<string, unknown>).delivery &&
+                    ((obj.deliveryRoute as Record<string, unknown>).delivery as Record<string, unknown>).lng,
+                },
+                straightLineDistanceKm: (obj.deliveryRoute as Record<string, unknown>).straightLineDistanceKm ?? null,
+              }
+            : null,
         withinBudget: obj.withinBudget ?? true,
         requiresHighValueApproval: Boolean(obj.requiresHighValueApproval),
         expiresAt: obj.expiresAt ?? null,
