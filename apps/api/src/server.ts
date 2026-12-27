@@ -53,6 +53,9 @@ export function buildServer(options: BuildServerOptions) {
       callback(null, isCorsOriginAllowed(origin, env.CORS_ORIGIN));
     },
     credentials: true,
+    // @fastify/cors defaults to GET,HEAD,POST, which blocks PATCH/DELETE preflights
+    // for cart quantity updates, item removal, cart clear, and location updates.
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   });
 
   registerErrorHandler(app);

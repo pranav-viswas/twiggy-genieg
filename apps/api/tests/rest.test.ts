@@ -658,4 +658,28 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     expect(stream.body).toContain('"status":"DELIVERED"');
   });
 
+  it("allows PATCH and DELETE in CORS preflight responses for cart endpoints", async () => {
+    const s = createTestServer();
+    const origin = s.env.CORS_ORIGIN.split(",")[0]!.trim();
+
+    for (const [url, method] of [
+      ["/api/cart/items/D0001", "PATCH"],
+      ["/api/cart/items/D0001", "DELETE"],
+      ["/api/cart", "DELETE"],
+    ] as const) {
+      const res = await s.app.inject({
+        method: "OPTIONS",
+        url,
+        headers: {
+          origin,
+          "access-control-request-method": method,
+          "access-control-request-headers": "authorization,content-type",
+        },
+      });
+      expect(res.statusCode).toBe(204);
+      const allowed = String(res.headers["access-control-allow-methods"] ?? "");
+      expect(allowed).toContain(method);
+    }
+  });
 });
+
