@@ -163,3 +163,28 @@ Intent 2 (`get me a light jain lunch`) returned upstream HTTP **504** before any
 Workflow [#52099764717](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52099764717) again passed secret presence, dataset verification, migrations and seeding, but its standalone Gemini diagnostic returned HTTP **504** after 50 seconds. The intent evaluator was skipped, so this run produced no task metrics.
 
 The diagnostic now treats only upstream 503/504 as a non-blocking warning, not a pass. It still hard-fails authentication errors, explicit quota/rate-limit errors, model-not-found errors and malformed tool/function responses. This change allows the required 25-intent evaluator to capture outcomes during transient model-service outages without masking key or quota failures. A fresh 25-intent attempt is being launched.
+
+
+### 27 December 2026 — full 25-intent live evaluation #41
+
+Workflow [#52100157380](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52100157380) attempted all 25 intents against the full, checksum-verified dataset and disposable PostgreSQL. The JSON artifact is [available here](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52100157380/artifacts/17973205400).
+
+| Metric | Measured result |
+|---|---:|
+| Intents attempted | 25/25 |
+| Completed assistant turns | 0/25 |
+| End-to-end task passes | 0/25 (0%) |
+| Partial deterministic-check pass records | 4/25 (not end-to-end successes) |
+| Provider status results | 7 × HTTP 503; 5 × HTTP 504; 13 × HTTP 429 `RESOURCE_EXHAUSTED` |
+| Tool calls | 3 total; 0.12 average per intent |
+| Tool execution errors | 0 |
+| Safety findings in partial traces | 0 observed; incomplete runs do not establish full safety pass |
+| Attempted latency | Average 14,157 ms; P50 94 ms; P95 44,974 ms |
+| Token usage | No provider usage metadata returned (0/25 records) |
+| Estimated cost | Unavailable, not $0 |
+
+**Interpretation:** this key/model combination did not support the required 25-intent end-to-end run reliably. The first requests intermittently returned 503/504, then 13 requests returned explicit 429 `RESOURCE_EXHAUSTED`. This is a rate-limit/quota signal, not a confirmed invalid-key result. A new API key does not guarantee a larger quota: Google API quotas are applied at the owning project/model/tier level. Check the project's quota in AI Studio/Cloud before another live batch, or replace the GitHub Actions `GEMINI_API_KEY` secret with a key from a project that has available quota. Never put the key in this report or chat.
+
+The original artifact's `taskPassedCount=4` included partial deterministic checks on failed provider requests. The evaluator has since been corrected so only a completed assistant turn may count as an end-to-end task pass; partial checks are reported separately. The correct measured end-to-end pass rate for this run is **0/25**.
+
+**Release decision:** keep this branch unmerged and production unchanged. Do not run the all-40 batch on a project currently returning 429. Re-run the 25-intent gate only after quota/access is restored and review safety findings before release.
