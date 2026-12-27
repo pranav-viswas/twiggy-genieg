@@ -477,7 +477,7 @@ async function main() {
     const recentOrder = page.getByRole("region", { name: "Recent order" });
     await recentOrder.waitFor();
     await recentOrder.getByText("PLACED", { exact: true }).waitFor();
-    await recentOrder.getByText("12 CI Test Street, Bengaluru").waitFor();
+    await recentOrder.locator(".order-summary-address").getByText("12 CI Test Street, Bengaluru").waitFor();
     // Order status updates are chat messages as well as updates to the receipt.
     await page.getByText(/Live order update · Placed/).waitFor({ timeout: 12_000 });
     await cart.getByText("Your cart is empty. Your latest order is shown below.").waitFor();
