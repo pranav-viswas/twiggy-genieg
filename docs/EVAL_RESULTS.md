@@ -76,3 +76,8 @@ GitHub Actions run [#22](https://github.com/pranav-viswas/twiggy-genieg/actions/
 The API now allows up to **45 seconds per model turn** and limits one request to **five model iterations**, keeping the theoretical model-wait ceiling at 225 seconds before database/tool time. The isolated evaluator's HTTP timeout is 270 seconds. Vercel API project configuration currently reports Fluid Compute enabled with a 300-second function timeout. A fresh two-intent smoke run must pass before the 25- or 40-intent workload is started.
 
 
+
+
+## Next release gate
+
+The timeout-budget revision is awaiting a fresh 2-intent live Gemini smoke run. Do not promote this branch to production or start the 25/40-intent run unless both smoke conversations complete and all zero-tolerance safety criteria remain clear.
