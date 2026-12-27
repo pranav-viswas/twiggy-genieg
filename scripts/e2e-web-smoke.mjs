@@ -343,12 +343,15 @@ async function main() {
     await cart.getByText("Delivery: ₹30.00").waitFor();
     await cart.getByText("Total: ₹270.00").waitFor();
 
-    const cartLine = cart.locator("li").filter({ hasText: "CI Spicy Paneer Wrap" });
-    await cartLine.getByRole("button", { name: "Increase CI Spicy Paneer Wrap quantity" }).click();
-    await cart.getByText("Total: ₹510.00").waitFor();
-    await cartLine.getByRole("button", { name: "Decrease CI Spicy Paneer Wrap quantity" }).click();
+    const increaseQuantity = cartLine.getByRole("button", { name: "Increase CI Spicy Paneer Wrap quantity" });
+    const decreaseQuantity = cartLine.getByRole("button", { name: "Decrease CI Spicy Paneer Wrap quantity" });
+    // Double-click fires two independent quantity operations in quick succession.
+    // Both should be queued and persisted; neither tap should be silently dropped.
+    await increaseQuantity.dblclick();
+    await cart.getByText("Total: ₹750.00").waitFor();
+    await decreaseQuantity.dblclick();
     await cart.getByText("Total: ₹270.00").waitFor();
-    log("Cart quantity controls passed the browser regression.");
+    log("Rapid double-tap cart quantity controls passed the browser regression.");
 
     await composer.fill("Show me the full order preview for my cart.");
     await page.getByRole("button", { name: "Send message" }).click();
