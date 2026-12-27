@@ -118,7 +118,7 @@ The evaluator was updated so only completed assistant turns count as task passes
 
 ## Verification snapshot
 
-The latest hardening-branch backend checks [run #52099371033](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52099371033) passed workspace typecheck, lint, API/MCP/database integration tests, browser smoke and full workspace build. The browser regression clicked the cart `+` and `−` controls and verified the actual payable total changed and returned.
+The latest hardening-branch backend checks [run #52104693491](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52104693491) passed fresh PostgreSQL migrations and idempotent seeding, workspace typecheck, lint, API/MCP/database integration tests, browser smoke and the full workspace build. Playwright verified four cart quantity button interactions and totals, the user-approved delivery pin, Google Maps driving directions, order placement and SSE status updates in chat, high-value approval, logout and login.
 
 The real Gemini 2-intent smoke [run #52098481637](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52098481637) passed the function-call diagnostic but its agent turns returned upstream 503 and 504 errors. It produced no completed intent or usable token/cost metadata. The 25-intent evaluation remains the M6 release gate.
 
