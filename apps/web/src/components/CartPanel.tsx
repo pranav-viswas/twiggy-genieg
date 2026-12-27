@@ -129,6 +129,38 @@ export function CartPanel({
     };
   }, [agentOrderId, agentOrderRefreshKey, token, handleAuthError]);
 
+  const activeOrderId = placedOrder?.id ?? null;
+  useEffect(() => {
+    if (!activeOrderId) return;
+    const controller = new AbortController();
+
+    void orderApi.streamOrderUpdates(token, activeOrderId, controller.signal, (update) => {
+      setPlacedOrder((current) => {
+        if (!current || current.id !== update.orderId) return current;
+        return {
+          ...current,
+          status: update.status,
+          etaMinutes: update.etaMinutes,
+          events: update.events,
+          updatedAt: update.updatedAt,
+        };
+      });
+      onOrderStatusUpdate?.(update);
+      if (update.status === "DELIVERED") {
+        setSuccess(`Order delivered: ${update.orderId}`);
+      } else if (update.status === "CANCELLED") {
+        setSuccess(`Order cancelled: ${update.orderId}`);
+      }
+    }).catch((err: unknown) => {
+      if (controller.signal.aborted) return;
+      if (!handleAuthError(err)) {
+        setError(err instanceof Error ? err.message : "Live order updates are temporarily unavailable. Use Track order to refresh.");
+      }
+    });
+
+    return () => controller.abort();
+  }, [activeOrderId, token, onOrderStatusUpdate, handleAuthError]);
+
   const mutate = useCallback(
     async (fn: () => Promise<cartApi.CartViewDto>) => {
       if (mutationLockRef.current) return;
