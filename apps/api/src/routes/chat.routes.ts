@@ -52,6 +52,7 @@ export interface ChatRouteDependencies {
   /** Optional injected provider for isolated tests; defaults lazily to GeminiProvider. */
   llmProvider?: LlmProvider;
   maxIterations?: number;
+  requestTimeoutMs?: number;
   rateLimitMaxRequests?: number;
 }
 
@@ -119,7 +120,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         catalogService: deps.catalogService,
         cartService: deps.cartService,
         orderService: deps.orderService,
-        maxIterations: deps.maxIterations ?? 6,
+        maxIterations: deps.maxIterations ?? 5,
+        requestTimeoutMs: deps.requestTimeoutMs ?? 45_000,
       });
 
       const incoming = request.body.messages;
