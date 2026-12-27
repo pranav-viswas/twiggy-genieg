@@ -526,7 +526,8 @@ async function main() {
       "Place order should unlock only after both high-value approval and explicit customer confirmation.",
     );
     await placeButton.click();
-    await cart.getByText(/Order placed: .* \(PLACED\)/).waitFor();
+    await recentOrder.getByText("PLACED", { exact: true }).waitFor();
+    await recentOrder.getByText("CI Celebration Platter").waitFor();
     log("Browser flow passed: high-value order stays blocked until explicit approval.");
 
     // Confirm that logging out revokes the bearer token and an existing person can log back in.
