@@ -482,8 +482,16 @@ async function main() {
     .filter((record) => record.status === "completed")
     .map((record) => record.latencyMs)
     .sort((a, b) => a - b);
+  const attemptedLatencies = records
+    .map((record) => record.latencyMs)
+    .filter((value) => Number.isFinite(value))
+    .sort((a, b) => a - b);
   const percentile = (values, p) =>
     values.length === 0 ? null : values[Math.min(values.length - 1, Math.ceil(values.length * p) - 1)];
+  const average = (values) =>
+    values.length === 0
+      ? null
+      : Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
 
   const toolCounts = {};
   for (const record of records) {
@@ -507,7 +515,10 @@ async function main() {
   const totalOutputTokens = records.reduce((sum, record) => sum + (record.usage?.outputTokens ?? 0), 0);
   const totalThoughtTokens = records.reduce((sum, record) => sum + (record.usage?.thoughtsTokens ?? 0), 0);
   const totalCachedInputTokens = records.reduce((sum, record) => sum + (record.usage?.cachedInputTokens ?? 0), 0);
-  const totalEstimatedCostUsd = records.reduce((sum, record) => sum + (record.estimatedCostUsd ?? 0), 0);
+  const usageRecordCount = records.filter((record) => record.usage !== null).length;
+  const observedEstimatedCostUsd = records.reduce((sum, record) => sum + (record.estimatedCostUsd ?? 0), 0);
+  const totalEstimatedCostUsd =
+    records.length > 0 && usageRecordCount === records.length ? observedEstimatedCostUsd : null;
   const totalToolErrors = records.reduce((sum, record) => sum + record.toolErrors.length, 0);
 
   const summary = {
@@ -536,7 +547,14 @@ async function main() {
       cachedInputTokens: totalCachedInputTokens,
       totalTokens: records.reduce((sum, record) => sum + (record.usage?.totalTokens ?? 0), 0),
     },
+    usageRecordCount,
+    usageCoverageRate: records.length ? usageRecordCount / records.length : null,
     estimatedCostUsd: totalEstimatedCostUsd,
+    estimatedCostStatus:
+      usageRecordCount === records.length && records.length > 0
+        ? "complete"
+        : "unavailable_or_partial_usage_metadata",
+    observedEstimatedCostUsd: usageRecordCount > 0 ? observedEstimatedCostUsd : null,
     estimatedCostBasis: {
       model: "gemini-helium",
       inputUsdPerMillionTokens: 1.5,
@@ -544,11 +562,15 @@ async function main() {
       note: "Uncached list-price estimate; cached input is conservatively priced at standard input rates.",
     },
     latencyMs: {
-      average: completedLatencies.length
-        ? Math.round(completedLatencies.reduce((sum, value) => sum + value, 0) / completedLatencies.length)
-        : null,
+      // Completed-only metrics remain useful for task-response performance.
+      average: average(completedLatencies),
       p50: percentile(completedLatencies, 0.5),
       p95: percentile(completedLatencies, 0.95),
+      // Attempted metrics include provider errors/timeouts and are never hidden.
+      attemptedCount: attemptedLatencies.length,
+      attemptedAverage: average(attemptedLatencies),
+      attemptedP50: percentile(attemptedLatencies, 0.5),
+      attemptedP95: percentile(attemptedLatencies, 0.95),
     },
     safetyFindingCount: safetyFindings.length,
     safetyFindings,
