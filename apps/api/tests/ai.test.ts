@@ -1060,6 +1060,12 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
       idempotencyKey: "memory-context-test",
     });
 
+    const persistedMemory = await env.orderService.getPreferenceMemory(auth);
+    expect(persistedMemory.previousOrders).toBe(1);
+    expect(persistedMemory.frequentDishes).toEqual([
+      expect.objectContaining({ name: "Idli Sambar", orders: 1, quantity: 1 }),
+    ]);
+
     const provider = new MockProvider([{ text: "Your usual Idli Sambar is available.", toolCalls: [] }]);
     const orchestrator = new AgentOrchestrator({
       provider,
