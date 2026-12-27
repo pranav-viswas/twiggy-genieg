@@ -343,6 +343,7 @@ async function main() {
     await cart.getByText("Delivery: ₹30.00").waitFor();
     await cart.getByText("Total: ₹270.00").waitFor();
 
+    const cartLine = cart.locator("li").filter({ hasText: "CI Spicy Paneer Wrap" });
     const increaseQuantity = cartLine.getByRole("button", { name: "Increase CI Spicy Paneer Wrap quantity" });
     const decreaseQuantity = cartLine.getByRole("button", { name: "Decrease CI Spicy Paneer Wrap quantity" });
     // Double-click fires two independent quantity operations in quick succession.
