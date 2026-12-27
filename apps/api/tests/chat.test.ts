@@ -499,6 +499,9 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
 
     const auth = await s.services.authService.verifyBearerToken(token);
     expect(await s.services.orderService.getLatestPendingConfirmationId(auth)).toBe(confirmationId);
+    expect(
+      await s.services.orderService.getChatConfirmationAuthorization(auth, String(confirmationId)),
+    ).toBe("explicit-chat-confirmation");
 
     const yesResponse = await s.app.inject({
       method: "POST",
@@ -516,7 +519,7 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
     const placed = yesEvents.find(
       (event) => event.type === "tool_result" && event.toolName === "place_order",
     );
-    expect(placed?.type).toBe("tool_result");
+    expect(placed?.type, JSON.stringify(yesEvents)).toBe("tool_result");
     expect(s.stores.orders.size).toBe(1);
   });
 
