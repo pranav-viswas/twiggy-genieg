@@ -24,6 +24,11 @@ export const registerAccountSchema = z.object({
   }
 });
 
+export const updateDeliveryLocationSchema = z.object({
+  lat: z.number().finite().min(-90).max(90),
+  lng: z.number().finite().min(-180).max(180),
+}).strict();
+
 export const loginAccountSchema = z.object({
   email: emailSchema,
   password: z.string().min(1).max(128),
@@ -31,3 +36,4 @@ export const loginAccountSchema = z.object({
 
 export type RegisterAccountInput = z.infer<typeof registerAccountSchema>;
 export type LoginAccountInput = z.infer<typeof loginAccountSchema>;
+export type UpdateDeliveryLocationInput = z.infer<typeof updateDeliveryLocationSchema>;
