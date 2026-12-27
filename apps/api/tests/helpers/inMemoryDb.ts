@@ -241,6 +241,19 @@ export function createInMemoryDb(seed?: {
   };
 
   const client = {
+    userProfile: {
+      async update(args: {
+        where: { userId: string };
+        data: { lat: number; lng: number };
+      }) {
+        const profile = profiles.get(args.where.userId);
+        if (!profile) throw new Error("User profile not found.");
+        profile.lat = args.data.lat;
+        profile.lng = args.data.lng;
+        profile.updatedAt = new Date(now);
+        return { ...profile };
+      },
+    },
     user: {
       async create(args: { data: Record<string, unknown>; include?: { profile?: boolean } }) {
         const id = crypto.randomUUID();
