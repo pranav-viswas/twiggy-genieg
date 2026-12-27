@@ -346,12 +346,16 @@ async function main() {
     const cartLine = cart.locator("li").filter({ hasText: "CI Spicy Paneer Wrap" });
     const increaseQuantity = cartLine.getByRole("button", { name: /Increase CI Spicy Paneer Wrap quantity/ });
     const decreaseQuantity = cartLine.getByRole("button", { name: /Decrease CI Spicy Paneer Wrap quantity/ });
-    // Double-click fires two independent quantity operations in quick succession.
-    // Both should be queued and persisted; neither tap should be silently dropped.
-    await increaseQuantity.dblclick();
+    // Dispatch two separate rapid clicks without waiting for network completion.
+    // Both operations must be queued and persisted; neither tap should be silently dropped.
+    await increaseQuantity.click();
+    await increaseQuantity.click();
     await cart.getByText("Total: ₹750.00").waitFor();
-    await decreaseQuantity.dblclick();
+    await cart.getByText("CI Spicy Paneer Wrap").locator("..").getByText("3", { exact: true }).waitFor();
+    await decreaseQuantity.click();
+    await decreaseQuantity.click();
     await cart.getByText("Total: ₹270.00").waitFor();
+    await cart.getByText("CI Spicy Paneer Wrap").locator("..").getByText("1", { exact: true }).waitFor();
     log("Rapid double-tap cart quantity controls passed the browser regression.");
 
     // Save a user-approved geolocation pin and assert the route diagram is shown.
