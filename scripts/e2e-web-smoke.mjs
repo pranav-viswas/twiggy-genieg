@@ -391,7 +391,7 @@ async function main() {
     await cart.locator('input[type="checkbox"]').check();
     await cart.getByRole("button", { name: "Place order" }).click();
     await cart.getByText(/Order placed: .* \(PLACED\)/).waitFor();
-    await cart.getByText(/Live order update · Placed/).waitFor({ timeout: 12_000 });
+    await page.getByText(/Live order update · Placed/).waitFor({ timeout: 12_000 });
     await cart.getByText("Delivering to: 12 CI Test Street, Bengaluru").waitFor();
     await cart.getByText("Your cart is empty.").waitFor();
 
