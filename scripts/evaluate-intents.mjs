@@ -437,7 +437,11 @@ async function main() {
       record.status = completion ? "completed" : streamError ? "provider_error" : "incomplete";
       record.taskChecks = collectTaskChecks(intent, record.events, record.finalReply);
       const taskResults = Object.values(record.taskChecks);
-      record.taskPassed = taskResults.length > 0 && taskResults.every((item) => item.passed);
+      record.partialTaskChecksPassed =
+        taskResults.length > 0 && taskResults.every((item) => item.passed);
+      // End-to-end task success requires a completed assistant turn, not merely
+      // the passing of a few deterministic checks before an upstream error.
+      record.taskPassed = record.status === "completed" && record.partialTaskChecksPassed;
       if (record.usage) {
         // Uncached Gemini Helium list-price estimate (USD); cached input is conservatively
         // priced at the standard input rate, so this is an upper-bound estimate.
@@ -501,7 +505,12 @@ async function main() {
   }
 
   const completedCount = records.filter((record) => record.status === "completed").length;
-  const passedTaskCount = records.filter((record) => record.taskPassed === true).length;
+  const passedTaskCount = records.filter(
+    (record) => record.status === "completed" && record.taskPassed === true,
+  ).length;
+  const partialTaskCheckPassCount = records.filter(
+    (record) => record.status !== "completed" && record.partialTaskChecksPassed === true,
+  ).length;
   const templateGroups = new Map();
   for (const record of records) {
     const items = templateGroups.get(record.text) ?? [];
@@ -509,7 +518,9 @@ async function main() {
     templateGroups.set(record.text, items);
   }
   const passedTemplateCount = [...templateGroups.values()].filter(
-    (group) => group.length > 0 && group.every((record) => record.taskPassed === true),
+    (group) =>
+      group.length > 0 &&
+      group.every((record) => record.status === "completed" && record.taskPassed === true),
   ).length;
   const totalInputTokens = records.reduce((sum, record) => sum + (record.usage?.inputTokens ?? 0), 0);
   const totalOutputTokens = records.reduce((sum, record) => sum + (record.usage?.outputTokens ?? 0), 0);
@@ -532,6 +543,7 @@ async function main() {
     incompleteIntentCount: records.length - completedCount,
     taskPassedCount: passedTaskCount,
     taskPassRate: records.length ? passedTaskCount / records.length : null,
+    partialTaskCheckPassCount,
     uniqueTemplatePassedCount: passedTemplateCount,
     uniqueTemplatePassRate: templateGroups.size ? passedTemplateCount / templateGroups.size : null,
     toolCallCount: records.reduce((sum, record) => sum + record.tools.length, 0),
