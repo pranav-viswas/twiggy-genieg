@@ -6,6 +6,16 @@ import * as cartApi from "@/lib/cart";
 import * as orderApi from "@/lib/order";
 import { DeliveryRouteMap } from "@/components/DeliveryRouteMap";
 
+function toLiveOrderStatus(order: orderApi.OrderDto): orderApi.LiveOrderStatus {
+  return {
+    orderId: order.id,
+    status: order.status,
+    etaMinutes: order.etaMinutes,
+    events: order.events,
+    updatedAt: order.updatedAt,
+  };
+}
+
 export function CartPanel({
   token,
   deliveryAddress,
@@ -115,6 +125,9 @@ export function CartPanel({
       .then((order) => {
         if (!active) return;
         setPlacedOrder(order);
+        // Publish the confirmed initial state to chat immediately; SSE will
+        // replace this same chat entry as later server statuses arrive.
+        onOrderStatusUpdate?.(toLiveOrderStatus(order));
         setSuccess(`Order placed: ${order.id} (${order.status})`);
         setPreview(null);
         setApprovalToken(null);
@@ -129,7 +142,7 @@ export function CartPanel({
     return () => {
       active = false;
     };
-  }, [agentOrderId, agentOrderRefreshKey, token, handleAuthError]);
+  }, [agentOrderId, agentOrderRefreshKey, token, handleAuthError, onOrderStatusUpdate]);
 
   const activeOrderId = placedOrder?.id ?? null;
   useEffect(() => {
@@ -230,9 +243,9 @@ export function CartPanel({
       const nextQuantity = Math.max(0, Math.min(50, item.quantity + delta));
       if (nextQuantity === item.quantity) return null;
 
-      return nextQuantity === 0
-        ? cartApi.removeCartItem(token, dishId)
-        : cartApi.updateCartItem(token, dishId, nextQuantity);
+      // PATCH quantity=0 is the supported, tested item-removal contract.
+      // Do not fall back to DELETE here: it rejects the cart path in production.
+      return cartApi.updateCartItem(token, dishId, nextQuantity);
     });
   };
 
@@ -345,6 +358,7 @@ export function CartPanel({
         deliveryAddress,
       );
       setPlacedOrder(order);
+      onOrderStatusUpdate?.(toLiveOrderStatus(order));
       setLastRoutePreview({
         route: preview.deliveryRoute,
         restaurantName: preview.restaurant.name,
@@ -370,7 +384,9 @@ export function CartPanel({
     setOrderActionBusy(true);
     setError(null);
     try {
-      setPlacedOrder(await orderApi.trackOrder(token, placedOrder.id));
+      const tracked = await orderApi.trackOrder(token, placedOrder.id);
+      setPlacedOrder(tracked);
+      onOrderStatusUpdate?.(toLiveOrderStatus(tracked));
     } catch (err) {
       if (!handleAuthError(err)) {
         setError(err instanceof Error ? err.message : "Could not track order.");
@@ -391,6 +407,7 @@ export function CartPanel({
         "Cancelled by user in Twiggy Genie.",
       );
       setPlacedOrder(cancelled);
+      onOrderStatusUpdate?.(toLiveOrderStatus(cancelled));
       setSuccess(`Order cancelled: ${cancelled.id} (${cancelled.status})`);
     } catch (err) {
       if (!handleAuthError(err)) {
