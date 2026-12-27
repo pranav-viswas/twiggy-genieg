@@ -111,3 +111,12 @@ A fresh-key smoke retest is being initiated after the key update. The Actions se
 The previous 45-second timeout occurred on the Gemini Developer API's streaming function-call path. Google's SDK sample explicitly notes that the Developer API does not support streaming function calling. The API-key-compatible implementation now uses normal `generateContent` whenever tool declarations are present, while keeping the browser-facing SSE protocol and visible tool lifecycle events. Text-only turns can still use true model token streaming.
 
 A regression test asserts that tool-enabled turns call `generateContent`, not `generateContentStream`. A fresh 2-intent smoke is the next gate; no full evaluation score is claimed until it completes.
+
+
+### 27 December 2026 — M4–M6 / G1–G3 hardening CI
+
+Backend CI run [#52096359150](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52096359150) passed on commit `214b9fe654f8453163e1c12484f33abd0371b412`. It completed fresh PostgreSQL migrations, migration-history verification, idempotent fixture seeding, typecheck, lint, API/MCP/database tests, Playwright browser smoke, and the full workspace build.
+
+The browser flow explicitly clicked the cart quantity increase and decrease controls and verified the payable total changed and returned to its original value. It also passed the allergen-blocking, preview, normal checkout, >₹2,000 approval, account logout/login and order tracking flows. API tests additionally cover user-scoped preference memory, delivery pin persistence, route-distance preview and authenticated order-status SSE.
+
+These are code/CI validations. The browser uses a mocked assistant stream; real Gemini task quality and M6 success rates are **not yet measured**. The API-key-compatible tool-calling diagnostic and 2-intent real Gemini smoke remain the next gate.
