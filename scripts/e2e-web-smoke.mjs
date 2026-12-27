@@ -360,7 +360,11 @@ async function main() {
     await cart.getByRole("button", { name: "Use my current location for delivery map" }).click();
     const routeMap = cart.getByRole("region", { name: "Delivery route preview" });
     await routeMap.getByText(/km straight-line estimate/).waitFor();
-    log("Delivery map preview passed with the user's browser-approved delivery pin.");
+    const directionsLink = routeMap.getByRole("link", { name: "Open driving directions" });
+    const directionsHref = await directionsLink.getAttribute("href");
+    assert.match(directionsHref ?? "", /google\.com\/maps\/dir/);
+    assert.match(directionsHref ?? "", /travelmode=driving/);
+    log("Delivery map and Google Maps driving-directions link passed with the user's browser-approved delivery pin.");
 
     await composer.fill("Show me the full order preview for my cart.");
     await page.getByRole("button", { name: "Send message" }).click();
