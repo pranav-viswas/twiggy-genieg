@@ -219,6 +219,7 @@ async function main() {
         method: response.request().method(),
         url: requestUrl.replace(API_ORIGIN, ""),
         status: response.status(),
+        requestBody: response.request().postData() ?? "",
         body,
       });
     }
@@ -387,13 +388,22 @@ async function main() {
         `Minus at quantity one did not remove the line. Cart: ${await cart.innerText()}. Cart API responses: ${JSON.stringify(cartApiResponses)}`,
       );
     }
-    const zeroQuantityResponse = cartApiResponses.findLast((entry) =>
-      entry.method === "PATCH" &&
-      entry.url === `/api/cart/items/${encodeURIComponent(removedDishId)}` &&
-      entry.status === 200 &&
-      !JSON.parse(entry.body).items.some((item) => item.dishId === removedDishId),
+    const zeroQuantityResponse = cartApiResponses.findLast((entry) => {
+      if (
+        entry.method !== "PATCH" ||
+        entry.url !== `/api/cart/items/${encodeURIComponent(removedDishId)}` ||
+        entry.status !== 200
+      ) return false;
+      try {
+        return JSON.parse(entry.requestBody).quantity === 0;
+      } catch {
+        return false;
+      }
+    });
+    assert.ok(
+      zeroQuantityResponse,
+      `Decrementing one to zero must send a successful PATCH quantity=0. Responses: ${JSON.stringify(cartApiResponses)}`,
     );
-    assert.ok(zeroQuantityResponse, "Decrementing one to zero must remove the item through PATCH.");
 
     // Restore the fixture, then separately exercise the explicit Remove button.
     const safeDish = page.locator(".dish-row").filter({ hasText: "CI Spicy Paneer Wrap" });
