@@ -850,6 +850,11 @@ export class OrderService {
   async getPreferenceMemory(auth: AuthContext): Promise<{
     previousOrders: number;
     frequentDishes: Array<{ name: string; orders: number; quantity: number }>;
+    restaurantUsuals: Array<{
+      restaurant: string;
+      orders: number;
+      items: Array<{ name: string; orders: number; quantity: number; lastOrderedAt: string }>;
+    }>;
     recentOrders: Array<{
       restaurant: string;
       items: Array<{ name: string; quantity: number }>;
@@ -857,6 +862,8 @@ export class OrderService {
       createdAt: string;
     }>;
   }> {
+    // Never read another account's data. Cancelled orders are excluded from
+    // preference inference so abandoned meals do not become someone's "usual".
     const orders = await this.db.order.findMany({
       where: { userId: auth.userId, status: { not: "CANCELLED" } },
       include: { items: true, restaurant: true },
@@ -865,22 +872,66 @@ export class OrderService {
     });
 
     const dishCounts = new Map<string, { orders: number; quantity: number }>();
+    const restaurantCounts = new Map<string, {
+      restaurant: string;
+      orders: number;
+      items: Map<string, { orders: number; quantity: number; lastOrderedAt: string }>;
+    }>();
+
     for (const order of orders) {
       const seenInOrder = new Set<string>();
+      const restaurantKey = order.restaurantId;
+      let restaurantMemory = restaurantCounts.get(restaurantKey);
+      if (!restaurantMemory) {
+        restaurantMemory = {
+          restaurant: order.restaurant?.name ?? "Unknown restaurant",
+          orders: 0,
+          items: new Map(),
+        };
+        restaurantCounts.set(restaurantKey, restaurantMemory);
+      }
+      restaurantMemory.orders += 1;
+      const seenAtRestaurant = new Set<string>();
+
       for (const item of order.items) {
-        const existing = dishCounts.get(item.dishNameSnapshot) ?? { orders: 0, quantity: 0 };
-        existing.quantity += item.quantity;
+        const globalCounts = dishCounts.get(item.dishNameSnapshot) ?? { orders: 0, quantity: 0 };
+        globalCounts.quantity += item.quantity;
         if (!seenInOrder.has(item.dishNameSnapshot)) {
-          existing.orders += 1;
+          globalCounts.orders += 1;
           seenInOrder.add(item.dishNameSnapshot);
         }
-        dishCounts.set(item.dishNameSnapshot, existing);
+        dishCounts.set(item.dishNameSnapshot, globalCounts);
+
+        const restaurantItem = restaurantMemory.items.get(item.dishNameSnapshot) ?? {
+          orders: 0,
+          quantity: 0,
+          lastOrderedAt: order.createdAt.toISOString(),
+        };
+        restaurantItem.quantity += item.quantity;
+        if (!seenAtRestaurant.has(item.dishNameSnapshot)) {
+          restaurantItem.orders += 1;
+          seenAtRestaurant.add(item.dishNameSnapshot);
+        }
+        // Orders are fetched newest-first, so preserve the first (latest) date.
+        restaurantMemory.items.set(item.dishNameSnapshot, restaurantItem);
       }
     }
 
     const frequentDishes = [...dishCounts.entries()]
       .map(([name, counts]) => ({ name, ...counts }))
       .sort((a, b) => b.orders - a.orders || b.quantity - a.quantity || a.name.localeCompare(b.name))
+      .slice(0, 5);
+
+    const restaurantUsuals = [...restaurantCounts.values()]
+      .map((restaurant) => ({
+        restaurant: restaurant.restaurant,
+        orders: restaurant.orders,
+        items: [...restaurant.items.entries()]
+          .map(([name, counts]) => ({ name, ...counts }))
+          .sort((a, b) => b.orders - a.orders || b.quantity - a.quantity || a.name.localeCompare(b.name))
+          .slice(0, 3),
+      }))
+      .sort((a, b) => b.orders - a.orders || a.restaurant.localeCompare(b.restaurant))
       .slice(0, 5);
 
     const recentOrders = orders.slice(0, 5).map((order) => ({
@@ -893,7 +944,7 @@ export class OrderService {
       createdAt: order.createdAt.toISOString(),
     }));
 
-    return { previousOrders: orders.length, frequentDishes, recentOrders };
+    return { previousOrders: orders.length, frequentDishes, restaurantUsuals, recentOrders };
   }
 
   /** Tracks an order belonging strictly to the authenticated user (prevents IDOR). */
