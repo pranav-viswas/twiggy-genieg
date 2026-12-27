@@ -63,6 +63,18 @@ export function registerOrderRoutes(
     },
   });
 
+  // This read is always scoped to the authenticated account by OrderService.
+  // Register the static path before /:id so "preferences" is never treated as an order ID.
+  typed.route({
+    method: "GET",
+    url: "/api/orders/preferences",
+    preHandler: bearerAuth,
+    handler: async (request) => {
+      const auth = requireAuth(request);
+      return orderService.getPreferenceMemory(auth);
+    },
+  });
+
   typed.route({
     method: "GET",
     url: "/api/orders/:id",
