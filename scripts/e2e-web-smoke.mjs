@@ -357,18 +357,27 @@ async function main() {
     await cart.getByText("Total: ₹270.00").waitFor();
     await cartLine.locator('[data-testid^="cart-quantity-"]').getByText("1", { exact: true }).waitFor();
 
-    // Removing the last line must update both the rendered cart and server state.
+    // Removing the selected line must remove that exact dish from the rendered cart.
+    // Do not assume the entire cart is empty: a real cart may contain other dishes.
     await cartLine.getByRole("button", { name: /Remove CI Spicy Paneer Wrap/ }).click();
-    await cart.getByText("Your cart is empty.").waitFor();
+    try {
+      await cartLine.waitFor({ state: "detached", timeout: 10_000 });
+    } catch {
+      throw new Error(
+        `Remove did not remove the selected cart line. Cart: ${await cart.innerText()}`,
+      );
+    }
 
-    // Re-add the fixture dish so the remaining checkout flow can continue.
+    // Restore the fixture dish so the remaining checkout flow can continue.
     const safeDish = page.locator(".dish-row").filter({ hasText: "CI Spicy Paneer Wrap" });
     await safeDish.getByRole("button", { name: "Add to cart" }).click();
     await page.getByRole("status").filter({
       hasText: "CI Spicy Paneer Wrap added to your cart.",
     }).waitFor();
-    await cart.getByText("Total: ₹270.00").waitFor();
-    log("Rapid +/- taps and Remove all passed the browser cart regression.");
+    const restoredCartLine = cart.locator("li").filter({ hasText: "CI Spicy Paneer Wrap" });
+    await restoredCartLine.waitFor();
+    await restoredCartLine.locator('[data-testid^="cart-quantity-"]').getByText("1", { exact: true }).waitFor();
+    log("Rapid +/- taps and Remove selected cart line passed the browser regression.");
 
     // Save a user-approved geolocation pin and assert the route diagram is shown.
     await page.context().grantPermissions(["geolocation"], { origin: WEB_ORIGIN });
