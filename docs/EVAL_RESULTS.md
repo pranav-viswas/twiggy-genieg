@@ -69,4 +69,10 @@ The smoke attempt revealed that the preflight checked the non-streaming API whil
 
 The 25-concurrent-user mock streaming regression test passed the latest backend CI run [#347](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52065525947), including typecheck, lint, database-backed API/MCP tests, browser smoke, and full workspace build. This validates isolation of 25 simultaneous mock chat sessions; it is **not** a real Gemini concurrency benchmark or a measure of Vercel multi-instance capacity.
 
+### 27 December 2026 — streamed smoke run #22
+
+GitHub Actions run [#22](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52066341113) passed the real Gemini streaming diagnostic (function call plus follow-up), then started the isolated API. The two real chat intents both failed with `TIMEOUT` after **30,000 ms per model turn**: 2 evaluated, 0 completed, 0 task passes. Intent 1 successfully searched restaurants and returned one vegetarian, peanut-free candidate within the ₹300 budget, but timed out before the agent could finish the cart/preview response. Intent 2 timed out before making a tool call. No safety finding was observed, but neither task completed, so the smoke gate was not passed. The failure was the application’s 30-second model-turn deadline, not an invalid key or database setup failure.
+
+The API now allows up to **45 seconds per model turn** and limits one request to **five model iterations**, keeping the theoretical model-wait ceiling at 225 seconds before database/tool time. The isolated evaluator's HTTP timeout is 270 seconds. Vercel API project configuration currently reports Fluid Compute enabled with a 300-second function timeout. A fresh two-intent smoke run must pass before the 25- or 40-intent workload is started.
+
 
