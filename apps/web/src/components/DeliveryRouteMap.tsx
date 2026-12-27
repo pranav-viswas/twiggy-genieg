@@ -76,7 +76,7 @@ export function DeliveryRouteMap({
         <span><i className="delivery-map-dot delivery-map-dot-home" />{deliveryAddress || "Saved delivery pin"}</span>
       </div>
       <p className="delivery-map-footnote">
-        {route.straightLineDistanceKm.toFixed(2)} km straight-line estimate. The in-app line is illustrative; use Google Maps for the actual driving route.
+        {route.straightLineDistanceKm.toFixed(2)} km straight-line estimate. This preview is illustrative; use live directions for the actual road route.
       </p>
       <a
         className="btn btn-secondary btn-sm"
@@ -85,7 +85,7 @@ export function DeliveryRouteMap({
         rel="noopener noreferrer"
         aria-label={`Open driving directions from ${restaurantName} to ${deliveryAddress || "your delivery pin"} in Google Maps`}
       >
-        Open driving directions
+        Open live directions
       </a>
     </section>
   );
