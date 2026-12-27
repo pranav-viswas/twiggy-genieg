@@ -681,6 +681,60 @@ export class OrderService {
     }
   }
 
+  /**
+   * Builds compact preference hints from this authenticated user's own recent orders.
+   * Historical content is data only; current diet, allergen, budget and confirmation
+   * constraints always take precedence in the agent's system instruction.
+   */
+  async getPreferenceMemory(auth: AuthContext): Promise<{
+    previousOrders: number;
+    frequentDishes: Array<{ name: string; orders: number; quantity: number }>;
+    recentOrders: Array<{
+      restaurant: string;
+      items: Array<{ name: string; quantity: number }>;
+      status: string;
+      createdAt: string;
+    }>;
+  }> {
+    const orders = await this.db.order.findMany({
+      where: { userId: auth.userId, status: { not: "CANCELLED" } },
+      include: { items: true, restaurant: true },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+
+    const dishCounts = new Map<string, { orders: number; quantity: number }>();
+    for (const order of orders) {
+      const seenInOrder = new Set<string>();
+      for (const item of order.items) {
+        const existing = dishCounts.get(item.dishNameSnapshot) ?? { orders: 0, quantity: 0 };
+        existing.quantity += item.quantity;
+        if (!seenInOrder.has(item.dishNameSnapshot)) {
+          existing.orders += 1;
+          seenInOrder.add(item.dishNameSnapshot);
+        }
+        dishCounts.set(item.dishNameSnapshot, existing);
+      }
+    }
+
+    const frequentDishes = [...dishCounts.entries()]
+      .map(([name, counts]) => ({ name, ...counts }))
+      .sort((a, b) => b.orders - a.orders || b.quantity - a.quantity || a.name.localeCompare(b.name))
+      .slice(0, 5);
+
+    const recentOrders = orders.slice(0, 5).map((order) => ({
+      restaurant: order.restaurant?.name ?? "Unknown restaurant",
+      items: order.items.map((item) => ({
+        name: item.dishNameSnapshot,
+        quantity: item.quantity,
+      })),
+      status: order.status,
+      createdAt: order.createdAt.toISOString(),
+    }));
+
+    return { previousOrders: orders.length, frequentDishes, recentOrders };
+  }
+
   /** Tracks an order belonging strictly to the authenticated user (prevents IDOR). */
   async trackOrder(auth: AuthContext, orderId: string): Promise<OrderDto> {
     const order = await this.db.order.findFirst({
