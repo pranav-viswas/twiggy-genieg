@@ -521,7 +521,7 @@ export class AgentOrchestrator {
     const signal = options?.signal;
     yield { type: "message_start", timestamp: new Date().toISOString() };
 
-    const turnSystemInstruction = await this.buildTurnSystemInstruction(auth);
+    const turnSystemInstruction = await this.buildTurnSystemInstruction(auth, input.confirmedOrderConfirmationId);
     const sanitizedHistory = sanitizeIncomingHistory(input.history, this.maxHistoryMessages);
     const messages: ConversationMessage[] = [
       ...sanitizedHistory,
