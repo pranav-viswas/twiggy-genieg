@@ -6,6 +6,16 @@ import * as cartApi from "@/lib/cart";
 import * as orderApi from "@/lib/order";
 import { DeliveryRouteMap } from "@/components/DeliveryRouteMap";
 
+function toLiveOrderStatus(order: orderApi.OrderDto): orderApi.LiveOrderStatus {
+  return {
+    orderId: order.id,
+    status: order.status,
+    etaMinutes: order.etaMinutes,
+    events: order.events,
+    updatedAt: order.updatedAt,
+  };
+}
+
 export function CartPanel({
   token,
   deliveryAddress,
@@ -31,9 +41,11 @@ export function CartPanel({
 }) {
   const [cart, setCart] = useState<cartApi.CartViewDto | null>(null);
   const cartRef = useRef<cartApi.CartViewDto | null>(null);
-  const quantityQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const pendingQuantityOpsRef = useRef(0);
-  const [quantityUpdating, setQuantityUpdating] = useState(false);
+  // Every cart mutation (quantity, remove, clear) shares one ordered queue.
+  // This prevents stale quantity writes and delete/update races.
+  const cartMutationQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingCartOpsRef = useRef(0);
+  const [cartUpdating, setCartUpdating] = useState(false);
   const applyCart = useCallback((next: cartApi.CartViewDto) => {
     cartRef.current = next;
     setCart(next);
@@ -113,6 +125,9 @@ export function CartPanel({
       .then((order) => {
         if (!active) return;
         setPlacedOrder(order);
+        // Publish the confirmed initial state to chat immediately; SSE will
+        // replace this same chat entry as later server statuses arrive.
+        onOrderStatusUpdate?.(toLiveOrderStatus(order));
         setSuccess(`Order placed: ${order.id} (${order.status})`);
         setPreview(null);
         setApprovalToken(null);
@@ -127,7 +142,7 @@ export function CartPanel({
     return () => {
       active = false;
     };
-  }, [agentOrderId, agentOrderRefreshKey, token, handleAuthError]);
+  }, [agentOrderId, agentOrderRefreshKey, token, handleAuthError, onOrderStatusUpdate]);
 
   const activeOrderId = placedOrder?.id ?? null;
   useEffect(() => {
@@ -161,81 +176,83 @@ export function CartPanel({
     return () => controller.abort();
   }, [activeOrderId, token, onOrderStatusUpdate, handleAuthError]);
 
-  const mutate = useCallback(
-    async (fn: () => Promise<cartApi.CartViewDto>) => {
-      if (mutationLockRef.current) return;
-      // Stop accepting new quantity taps, then let already accepted taps finish in order.
-      mutationLockRef.current = true;
-      setMutating(true);
-      await quantityQueueRef.current;
+  const enqueueCartOperation = useCallback(
+    (fn: () => Promise<cartApi.CartViewDto | null>, releaseMutationLock = false) => {
+      pendingCartOpsRef.current += 1;
+      setCartUpdating(true);
       setError(null);
       setPreview(null);
       setApprovalToken(null);
       setIdempotencyKey(null);
       setConfirmed(false);
-      try {
-        applyCart(await fn());
-      } catch (err) {
-        if (!handleAuthError(err)) {
-          setError(err instanceof Error ? err.message : "Cart update failed.");
-          await refresh();
-        }
-      } finally {
-        mutationLockRef.current = false;
-        setMutating(false);
-      }
+
+      const operation = cartMutationQueueRef.current.then(async () => {
+        const updated = await fn();
+        if (updated) applyCart(updated);
+      });
+
+      // Always recover the queue after an API error so one failed request cannot
+      // permanently disable all following cart controls.
+      cartMutationQueueRef.current = operation
+        .catch(async (err: unknown) => {
+          if (!handleAuthError(err)) {
+            const message = err instanceof Error ? err.message : "Cart update failed.";
+            // Refresh server state first; refresh clears stale errors as it starts.
+            // Re-apply this mutation error afterwards so the user sees why it failed.
+            await refresh();
+            setError(message);
+          }
+        })
+        .finally(() => {
+          pendingCartOpsRef.current = Math.max(0, pendingCartOpsRef.current - 1);
+          if (pendingCartOpsRef.current === 0) setCartUpdating(false);
+          if (releaseMutationLock) {
+            mutationLockRef.current = false;
+            setMutating(false);
+          }
+        });
     },
     [applyCart, handleAuthError, refresh],
   );
 
-  // Serialize +/- operations against the latest server-confirmed quantity. This
-  // preserves rapid taps instead of silently dropping them while one request is pending.
+  const mutate = useCallback(
+    (fn: () => Promise<cartApi.CartViewDto>) => {
+      if (mutationLockRef.current) return;
+      // Queue remove/clear after any accepted +/- requests and stop accepting
+      // more quantity taps until this destructive operation has completed.
+      mutationLockRef.current = true;
+      setMutating(true);
+      enqueueCartOperation(fn, true);
+    },
+    [enqueueCartOperation],
+  );
+
   const handleQuantityStep = (dishId: string, delta: -1 | 1) => {
     if (mutationLockRef.current) return;
-    pendingQuantityOpsRef.current += 1;
-    setQuantityUpdating(true);
-    setError(null);
-    setPreview(null);
-    setApprovalToken(null);
-    setIdempotencyKey(null);
-    setConfirmed(false);
 
-    const operation = quantityQueueRef.current.then(async () => {
-      const currentCart = cartRef.current;
-      const item = currentCart?.items.find((entry) => entry.dishId === dishId);
-      let updated: cartApi.CartViewDto;
+    enqueueCartOperation(async () => {
+      // Resolve quantity only when this operation reaches the front of the queue.
+      // The cart ref is updated after each successful server response.
+      const item = cartRef.current?.items.find((entry) => entry.dishId === dishId);
 
       if (!item) {
-        if (delta < 0) return;
-        // A previous queued decrement may remove the last unit; a following + restores it.
-        updated = await cartApi.addToCart(token, dishId, 1);
-      } else {
-        const nextQuantity = Math.max(0, Math.min(50, item.quantity + delta));
-        if (nextQuantity === item.quantity) return;
-        updated = nextQuantity === 0
-          ? await cartApi.removeCartItem(token, dishId)
-          : await cartApi.updateCartItem(token, dishId, nextQuantity);
+        if (delta < 0) return null;
+        return cartApi.addToCart(token, dishId, 1);
       }
 
-      applyCart(updated);
-    });
+      const nextQuantity = Math.max(0, Math.min(50, item.quantity + delta));
+      if (nextQuantity === item.quantity) return null;
 
-    quantityQueueRef.current = operation.catch(async (err: unknown) => {
-      if (!handleAuthError(err)) {
-        setError(err instanceof Error ? err.message : "Cart quantity update failed.");
-        await refresh();
-      }
+      // PATCH quantity=0 is the supported, tested item-removal contract.
+      // Do not fall back to DELETE here: it rejects the cart path in production.
+      return cartApi.updateCartItem(token, dishId, nextQuantity);
     });
-
-    const finish = () => {
-      pendingQuantityOpsRef.current = Math.max(0, pendingQuantityOpsRef.current - 1);
-      if (pendingQuantityOpsRef.current === 0) setQuantityUpdating(false);
-    };
-    void quantityQueueRef.current.then(finish, finish);
   };
 
   const handleRemove = (dishId: string) => {
-    void mutate(() => cartApi.removeCartItem(token, dishId));
+    // The PATCH quantity contract explicitly supports zero as removal. Use it
+    // for the UI action so remove shares the same validated path as +/-.
+    void mutate(() => cartApi.updateCartItem(token, dishId, 0));
   };
 
   const handleClear = () => {
@@ -243,24 +260,9 @@ export function CartPanel({
   };
 
   const handlePreview = async () => {
-    if (mutationLockRef.current) return;
-    mutationLockRef.current = true;
-    setMutating(true);
     setError(null);
     setSuccess(null);
     try {
-      // Finish every accepted +/− tap before the server snapshots the cart version.
-      await quantityQueueRef.current;
-      const latestCart = cartRef.current;
-      if (!latestCart || latestCart.items.length === 0) {
-        setError("Your cart is empty. Add an item before previewing.");
-        return;
-      }
-      if (!latestCart.withinBudget) {
-        setError("Your cart exceeds your saved budget. Reduce the quantity before checkout.");
-        return;
-      }
-
       const nextPreview = await orderApi.previewOrder(token);
       setPreview(nextPreview);
       setLastRoutePreview({
@@ -274,15 +276,12 @@ export function CartPanel({
       setIdempotencyKey(crypto.randomUUID());
     } catch (err) {
       if (!handleAuthError(err)) setError(err instanceof Error ? err.message : "Failed to preview order.");
-    } finally {
-      mutationLockRef.current = false;
-      setMutating(false);
     }
   };
 
   const handleSaveDeliveryPin = () => {
     setLocationStatus(null);
-    if (locationBusy || mutationLockRef.current) return;
+    if (locationBusy) return;
     if (!navigator.geolocation) {
       setLocationStatus("Location services are not available in this browser.");
       return;
@@ -290,22 +289,10 @@ export function CartPanel({
     setLocationBusy(true);
     navigator.geolocation.getCurrentPosition(
       async (position) => {
-        let ownsMutationLock = false;
         try {
           await saveDeliveryLocation(token, position.coords.latitude, position.coords.longitude);
-          setLocationStatus("Delivery pin saved. Preparing the latest cart route preview…");
-          // A location request may overlap with accepted cart taps. Wait for the latest
-          // queued quantity, then lock the cart while the matching route preview is made.
-          await quantityQueueRef.current;
-          if (mutationLockRef.current) {
-            setLocationStatus("Delivery pin saved. Finish the current cart update, then preview again.");
-            return;
-          }
-          mutationLockRef.current = true;
-          ownsMutationLock = true;
-          setMutating(true);
-          const latestCart = cartRef.current;
-          if (latestCart && latestCart.items.length > 0) {
+          setLocationStatus("Delivery pin saved. Refresh the order preview to see your route.");
+          if (cart && cart.items.length > 0) {
             const nextPreview = await orderApi.previewOrder(token);
             setPreview(nextPreview);
             setLastRoutePreview({
@@ -324,10 +311,6 @@ export function CartPanel({
             setLocationStatus(err instanceof Error ? err.message : "Could not save delivery pin.");
           }
         } finally {
-          if (ownsMutationLock) {
-            mutationLockRef.current = false;
-            setMutating(false);
-          }
           setLocationBusy(false);
         }
       },
@@ -375,6 +358,7 @@ export function CartPanel({
         deliveryAddress,
       );
       setPlacedOrder(order);
+      onOrderStatusUpdate?.(toLiveOrderStatus(order));
       setLastRoutePreview({
         route: preview.deliveryRoute,
         restaurantName: preview.restaurant.name,
@@ -400,7 +384,9 @@ export function CartPanel({
     setOrderActionBusy(true);
     setError(null);
     try {
-      setPlacedOrder(await orderApi.trackOrder(token, placedOrder.id));
+      const tracked = await orderApi.trackOrder(token, placedOrder.id);
+      setPlacedOrder(tracked);
+      onOrderStatusUpdate?.(toLiveOrderStatus(tracked));
     } catch (err) {
       if (!handleAuthError(err)) {
         setError(err instanceof Error ? err.message : "Could not track order.");
@@ -421,6 +407,7 @@ export function CartPanel({
         "Cancelled by user in Twiggy Genie.",
       );
       setPlacedOrder(cancelled);
+      onOrderStatusUpdate?.(toLiveOrderStatus(cancelled));
       setSuccess(`Order cancelled: ${cancelled.id} (${cancelled.status})`);
     } catch (err) {
       if (!handleAuthError(err)) {
@@ -495,7 +482,7 @@ export function CartPanel({
       {empty ? <p>Your cart is empty.</p> : null}
       {!empty && cart.restaurant ? <p><strong>{cart.restaurant.name}</strong></p> : null}
       {!empty && !cart.withinBudget ? <div className="alert alert-warning" role="alert">Your cart exceeds your saved budget. Reduce the quantity or remove an item before checkout.</div> : null}
-      {quantityUpdating ? <p role="status" aria-live="polite" className="field-hint">Updating quantity…</p> : null}
+      {cartUpdating ? <p role="status" aria-live="polite" className="field-hint">Updating cart…</p> : null}
       {!empty ? (
         <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {cart.items.map((item) => (
@@ -550,14 +537,14 @@ export function CartPanel({
         </div>
       ) : null}
       <div className="delivery-location-actions">
-        <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveDeliveryPin} disabled={locationBusy || mutating}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveDeliveryPin} disabled={locationBusy}>
           {locationBusy ? "Saving location…" : "Use my current location for delivery map"}
         </button>
         {locationStatus ? <span className="field-hint" role="status">{locationStatus}</span> : null}
       </div>
       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
         {!empty ? <button className="btn btn-ghost btn-sm" type="button" onClick={handleClear} disabled={mutating}>Clear</button> : null}
-        {!empty ? <button className="btn btn-primary btn-sm" type="button" onClick={handlePreview} disabled={mutating || locationBusy || !cart.withinBudget || quantityUpdating}>Preview order</button> : null}
+        {!empty ? <button className="btn btn-primary btn-sm" type="button" onClick={handlePreview} disabled={mutating || !cart.withinBudget}>Preview order</button> : null}
       </div>
       {preview ? (
         <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
