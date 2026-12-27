@@ -654,6 +654,7 @@ export default function ChatWorkspacePage() {
             agentOrderId={agentOrderId}
             agentOrderRefreshKey={agentOrderRefreshKey}
             onOrderStatusUpdate={handleOrderStatusUpdate}
+            onAskGenie={(prompt) => void sendMessage(prompt)}
             refreshKey={cartRefreshKey}
             notice={cartNotice}
             onUnauthorized={() => {
