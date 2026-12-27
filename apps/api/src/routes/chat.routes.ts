@@ -216,7 +216,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
             event.type === "message_complete" &&
             previewConfirmationIdToMark &&
             event.reply.includes(previewConfirmationIdToMark) &&
-            /\\b(?:yes|confirm)\\b/i.test(event.reply)
+            /\b(?:yes|confirm)\b/i.test(event.reply)
           ) {
             // Persist only after the client-facing preview and affirmative prompt were emitted.
             await deps.orderService.markPreviewPrompted(auth, previewConfirmationIdToMark).catch(() => false);
