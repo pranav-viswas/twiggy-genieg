@@ -711,6 +711,138 @@ export class OrderService {
   }
 
   /**
+   * Marks a preview as shown only after the streamed assistant reply contains
+   * the exact preview reference and asks for an affirmative confirmation.
+   * Client-supplied history alone can never mark a preview as prompted.
+   */
+  async markPreviewPrompted(auth: AuthContext, confirmationId: string): Promise<boolean> {
+    const now = this.clock();
+    const cart = await this.db.cart.findUnique({
+      where: { userId: auth.userId },
+      include: { items: true },
+    });
+    if (!cart || cart.items.length === 0) return false;
+
+    const confirmation = await this.db.orderConfirmation.findFirst({
+      where: { id: confirmationId, userId: auth.userId },
+    });
+    if (
+      !confirmation ||
+      confirmation.cartId !== cart.id ||
+      confirmation.cartVersion !== cart.version ||
+      confirmation.consumedAt !== null ||
+      confirmation.invalidatedAt !== null ||
+      confirmation.expiresAt.getTime() <= now.getTime()
+    ) {
+      return false;
+    }
+
+    const updated = await this.db.orderConfirmation.updateMany({
+      where: {
+        id: confirmation.id,
+        userId: auth.userId,
+        cartId: cart.id,
+        cartVersion: cart.version,
+        consumedAt: null,
+        invalidatedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { promptedAt: now },
+    });
+    return updated.count === 1;
+  }
+
+  /**
+   * Returns the most recent still-current preview whose confirmation prompt
+   * was emitted to this authenticated user. Unprompted previews are not eligible.
+   */
+  async getLatestPendingConfirmationId(auth: AuthContext): Promise<string | null> {
+    const now = this.clock();
+    const [cart, confirmations] = await Promise.all([
+      this.db.cart.findUnique({
+        where: { userId: auth.userId },
+        include: { items: true },
+      }),
+      this.db.orderConfirmation.findMany({
+        where: {
+          userId: auth.userId,
+          consumedAt: null,
+          invalidatedAt: null,
+          promptedAt: { not: null },
+          expiresAt: { gt: now },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      }),
+    ]);
+    if (!cart || cart.items.length === 0) return null;
+    const matching = confirmations.find(
+      (confirmation) =>
+        confirmation.cartId === cart.id && confirmation.cartVersion === cart.version,
+    );
+    return matching?.id ?? null;
+  }
+
+  /**
+   * Server-only authorization for a separate affirmative chat turn.
+   * Low-value previews receive a non-secret authorization sentinel. High-value
+   * orders receive the actual HMAC only after the independent approval endpoint
+   * recorded and verified it. The client/model never supplies this map.
+   */
+  async getChatConfirmationAuthorization(
+    auth: AuthContext,
+    confirmationId: string,
+  ): Promise<string | null> {
+    const now = this.clock();
+    const confirmation = await this.db.orderConfirmation.findFirst({
+      where: { id: confirmationId, userId: auth.userId },
+    });
+    if (
+      !confirmation ||
+      confirmation.promptedAt === null ||
+      confirmation.consumedAt !== null ||
+      confirmation.invalidatedAt !== null ||
+      confirmation.expiresAt.getTime() <= now.getTime()
+    ) {
+      return null;
+    }
+
+    const cart = await this.db.cart.findUnique({
+      where: { userId: auth.userId },
+      include: { items: true },
+    });
+    if (
+      !cart ||
+      cart.items.length === 0 ||
+      cart.id !== confirmation.cartId ||
+      cart.version !== confirmation.cartVersion
+    ) {
+      return null;
+    }
+
+    if (!confirmation.requiresHighValueApproval) {
+      return "explicit-chat-confirmation";
+    }
+    if (
+      !confirmation.highValueApprovedAt ||
+      !confirmation.highValueApprovalTokenHash
+    ) {
+      return null;
+    }
+
+    const token = this.computeHighValueApprovalToken({
+      confirmationId: confirmation.id,
+      userId: auth.userId,
+      cartVersion: confirmation.cartVersion,
+      totalPaise: confirmation.totalPaise,
+    });
+    if (!safeTimingEqualHex(hashToken(token), confirmation.highValueApprovalTokenHash)) {
+      return null;
+    }
+    return token;
+  }
+
+  /**
    * Builds compact preference hints from this authenticated user's own recent orders.
    * Historical content is data only; current diet, allergen, budget and confirmation
    * constraints always take precedence in the agent's system instruction.
