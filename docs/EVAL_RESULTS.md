@@ -120,3 +120,10 @@ Backend CI run [#52096359150](https://github.com/pranav-viswas/twiggy-genieg/act
 The browser flow explicitly clicked the cart quantity increase and decrease controls and verified the payable total changed and returned to its original value. It also passed the allergen-blocking, preview, normal checkout, >₹2,000 approval, account logout/login and order tracking flows. API tests additionally cover user-scoped preference memory, delivery pin persistence, route-distance preview and authenticated order-status SSE.
 
 These are code/CI validations. The browser uses a mocked assistant stream; real Gemini task quality and M6 success rates are **not yet measured**. The API-key-compatible tool-calling diagnostic and 2-intent real Gemini smoke remain the next gate.
+
+
+### 27 December 2026 — fresh-key smoke run #37
+
+GitHub Actions run [#37](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52096664555) passed the repository-secret presence check, dataset checksum, disposable PostgreSQL migrations and seeding, then failed in the Gemini function-call diagnostic with `TIMEOUT` after **45,000 ms**. No HTTP status/upstream code was returned, the 2-intent evaluator did not start, and no intent metrics were produced. This does not prove that the key is invalid or over quota.
+
+The provider now passes the SDK's own `httpOptions.timeout` on both `generateContent` and `generateContentStream`, in addition to the application timeout race. This asks the SDK to abort the underlying HTTP request, rather than leaving a socket pending after the application has timed out. The transport change passed full backend CI run [#52097549122](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52097549122) and [#52097553705](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52097553705), both on commit `a7a6337954cc6251fb368ad8e25d481ea5a8a356`.
