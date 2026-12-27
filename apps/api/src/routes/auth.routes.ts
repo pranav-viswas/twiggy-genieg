@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest, preHandlerHookHandler } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { requireAuth } from "../plugins/auth.js";
-import { loginAccountSchema, registerAccountSchema } from "../schemas/auth.schemas.js";
+import { loginAccountSchema, registerAccountSchema, updateDeliveryLocationSchema } from "../schemas/auth.schemas.js";
 import type { AuthService } from "../services/index.js";
 
 const AUTH_RATE_WINDOW_MS = 60_000;
@@ -82,6 +82,17 @@ export function registerAuthRoutes(
           budgetPaise: auth.profile.budgetPaise,
         },
       };
+    },
+  });
+
+  typed.route({
+    method: "PATCH",
+    url: "/api/auth/location",
+    preHandler: bearerAuth,
+    schema: { body: updateDeliveryLocationSchema },
+    handler: async (request) => {
+      const auth = requireAuth(request);
+      return authService.updateDeliveryLocation(auth, request.body);
     },
   });
 
