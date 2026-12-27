@@ -97,3 +97,10 @@ Backend CI run [#388](https://github.com/pranav-viswas/twiggy-genieg/actions/run
 The provider error mapper now preserves `RESOURCE_EXHAUSTED` when Gemini includes that code in its error message. The authenticated mock-stream isolation regression now exercises 50 simultaneous sessions (up from 25) and verifies each stream receives only its own user's message. This is a single-process mock-provider regression test, not a live Gemini load benchmark or proof of multi-instance Vercel capacity.
 
 A fresh 2-intent real Gemini streaming smoke remains the next gate. Do not start 25 or 40 intents unless both smoke conversations complete and no zero-tolerance safety findings are reported.
+
+
+### 27 December 2026 — fresh-key retest requested
+
+The preceding isolated real Gemini smoke run [#36](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52088122283) confirmed the Actions secret exists and the disposable dataset/database setup succeeds, but the first streamed Gemini function-call request timed out after 45 seconds. The chat evaluator was not started, so it produced no intent scores.
+
+A fresh-key smoke retest is being initiated after the key update. The Actions secret value is never printed or included in artifacts. A passing streaming diagnostic is required before the 25-intent evaluation.
