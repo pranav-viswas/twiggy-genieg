@@ -100,7 +100,7 @@ export interface GeminiProviderOptions {
 }
 
 const DEFAULT_GEMINI_MODEL = "gemini-helium";
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 50_000;
 
 function mapGeminiUsage(metadata?: GeminiUsageMetadataLike): LlmUsage | undefined {
   if (!metadata) return undefined;
