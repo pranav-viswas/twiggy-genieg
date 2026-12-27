@@ -10,7 +10,13 @@ if (!apiKey || apiKey === "your_api_key_here") {
   process.exitCode = 1;
 } else {
   const model = process.env.GEMINI_MODEL?.trim() || "gemini-helium";
-  const provider = new GeminiProvider({ apiKey, model, defaultTimeoutMs: 45_000 });
+  const rawTimeout = process.env.GEMINI_REQUEST_TIMEOUT_MS?.trim();
+  const parsedTimeout = rawTimeout ? Number(rawTimeout) : NaN;
+  const timeoutMs =
+    Number.isFinite(parsedTimeout) && parsedTimeout >= 5_000 && parsedTimeout <= 240_000
+      ? Math.floor(parsedTimeout)
+      : 90_000;
+  const provider = new GeminiProvider({ apiKey, model, defaultTimeoutMs: timeoutMs });
   const tool: ToolDeclaration = {
     name: "diagnostic_echo",
     description: "A local diagnostic function that returns the supplied value unchanged.",
@@ -35,7 +41,7 @@ if (!apiKey || apiKey === "your_api_key_here") {
       messages: [userMessage],
       tools: [tool],
       toolChoice: "ANY",
-      timeoutMs: 45_000,
+      timeoutMs,
     });
 
     if (first.toolCalls.length !== 1 || first.toolCalls[0]?.name !== "diagnostic_echo") {
@@ -68,7 +74,7 @@ if (!apiKey || apiKey === "your_api_key_here") {
       messages: followUpMessages,
       tools: [tool],
       toolChoice: "AUTO",
-      timeoutMs: 45_000,
+      timeoutMs,
     });
 
     if (second.toolCalls.length !== 0 || !second.text?.includes("Twiggy Genie Gemini tool round-trip passed")) {
