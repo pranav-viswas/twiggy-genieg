@@ -351,11 +351,11 @@ async function main() {
     await increaseQuantity.click();
     await increaseQuantity.click();
     await cart.getByText("Total: ₹750.00").waitFor();
-    await cart.getByText("CI Spicy Paneer Wrap").locator("..").getByText("3", { exact: true }).waitFor();
+    await cartLine.locator('[data-testid^="cart-quantity-"]').getByText("3", { exact: true }).waitFor();
     await decreaseQuantity.click();
     await decreaseQuantity.click();
     await cart.getByText("Total: ₹270.00").waitFor();
-    await cart.getByText("CI Spicy Paneer Wrap").locator("..").getByText("1", { exact: true }).waitFor();
+    await cartLine.locator('[data-testid^="cart-quantity-"]').getByText("1", { exact: true }).waitFor();
     log("Rapid double-tap cart quantity controls passed the browser regression.");
 
     // Save a user-approved geolocation pin and assert the route diagram is shown.
