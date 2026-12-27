@@ -266,7 +266,8 @@ export class AgentOrchestrator {
       throw new DomainError("VALIDATION_ERROR", "userMessage cannot be empty.", 400);
     }
 
-    const turnSystemInstruction = await this.buildTurnSystemInstruction(auth);\n    const sanitizedHistory = sanitizeIncomingHistory(input.history, this.maxHistoryMessages);
+    const turnSystemInstruction = await this.buildTurnSystemInstruction(auth);
+    const sanitizedHistory = sanitizeIncomingHistory(input.history, this.maxHistoryMessages);
     const messages: ConversationMessage[] = [
       ...sanitizedHistory,
       { role: "user", text: userMessage },
@@ -478,6 +479,7 @@ export class AgentOrchestrator {
     const signal = options?.signal;
     yield { type: "message_start", timestamp: new Date().toISOString() };
 
+    const turnSystemInstruction = await this.buildTurnSystemInstruction(auth);
     const sanitizedHistory = sanitizeIncomingHistory(input.history, this.maxHistoryMessages);
     const messages: ConversationMessage[] = [
       ...sanitizedHistory,
@@ -513,7 +515,7 @@ export class AgentOrchestrator {
       try {
         if (this.provider.generateStream) {
           for await (const chunk of this.provider.generateStream({
-            systemInstruction: this.systemInstruction,
+            systemInstruction: turnSystemInstruction,
             messages,
             tools: toolDeclarations,
             timeoutMs: this.requestTimeoutMs,
