@@ -909,3 +909,112 @@ textarea {
     max-width: 94%;
   }
 }
+
+/* Delivery route preview */
+.delivery-location-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0.5rem 0;
+}
+
+.delivery-map-card {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  padding: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.delivery-map-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.86rem;
+}
+
+.delivery-map-muted,
+.delivery-map-footnote {
+  color: var(--charcoal-500);
+  font-size: 0.73rem;
+}
+
+.delivery-map-eta {
+  color: var(--forest-800);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+}
+
+.delivery-map-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 190px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.delivery-map-legends {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+  color: var(--charcoal-700);
+}
+
+.delivery-map-legends span {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.delivery-map-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.delivery-map-dot-restaurant {
+  background: #1e6849;
+}
+
+.delivery-map-dot-home {
+  background: #c46c35;
+}
+
+.delivery-map-footnote {
+  line-height: 1.4;
+  margin: 0;
+}
+
+.delivery-map-empty {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.8rem;
+  background: var(--bg-surface-muted);
+  border-radius: var(--radius-sm);
+  color: var(--charcoal-700);
+}
+
+.delivery-map-empty p {
+  margin: 0.2rem 0 0;
+  color: var(--charcoal-500);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.delivery-map-pin-icon {
+  color: var(--forest-800);
+  font-size: 1.7rem;
+  line-height: 1;
+}

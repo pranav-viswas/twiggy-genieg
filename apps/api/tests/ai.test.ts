@@ -256,7 +256,12 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
         messages: [{ role: "user", text: "hi" }],
         tools: [],
       }),
-    ).rejects.toMatchObject({ code: "RATE_LIMITED", retryable: true });
+    ).rejects.toMatchObject({
+        code: "RATE_LIMITED",
+        retryable: true,
+        upstreamStatus: 429,
+        upstreamCode: "RESOURCE_EXHAUSTED",
+      });
 
     const slowClient: GeminiClientLike = {
       models: {
@@ -275,6 +280,49 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
         tools: [],
       }),
     ).rejects.toMatchObject({ code: "TIMEOUT", retryable: true });
+  });
+
+  it("uses non-streaming generation for tool-enabled turns on the Gemini Developer API", async () => {
+    const input: LlmGenerateInput = {
+      systemInstruction: "sys",
+      messages: [{ role: "user", text: "Call diagnostic_echo with twiggy-genie." }],
+      tools: [{
+        name: "diagnostic_echo",
+        description: "Echo the supplied value.",
+        parametersJsonSchema: {
+          type: "object",
+          properties: { value: { type: "string" } },
+          required: ["value"],
+          additionalProperties: false,
+        },
+      }],
+      toolChoice: "ANY",
+    };
+    const functionCall = { id: "echo-1", name: "diagnostic_echo", args: { value: "twiggy-genie" } };
+    const client: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({
+          text: null,
+          functionCalls: [functionCall],
+          candidates: [{
+            finishReason: "STOP",
+            content: { parts: [{ functionCall }] },
+          }],
+        })),
+        generateContentStream: vi.fn(async () => {
+          throw new Error("Streaming function calling must not be used with the Developer API key.");
+        }),
+      },
+    };
+    const provider = new GeminiProvider({ client, defaultTimeoutMs: 100 });
+    const chunks: LlmStreamChunk[] = [];
+    for await (const chunk of provider.generateStream(input)) chunks.push(chunk);
+
+    expect(client.models.generateContent).toHaveBeenCalledOnce();
+    expect(client.models.generateContent.mock.calls[0]?.[0].config?.httpOptions?.timeout).toBe(100);
+    expect(client.models.generateContentStream).not.toHaveBeenCalled();
+    expect(chunks).toContainEqual({ type: "tool_call", toolCall: functionCall });
+    expect(chunks.at(-1)?.type).toBe("done");
   });
 
   it("times out when Gemini streaming never opens or stops yielding chunks", async () => {
@@ -403,6 +451,77 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
       expect(JSON.stringify(toolMsg.result)).toContain("UNTRUSTED_TOOL_DATA");
       expect(JSON.stringify(toolMsg.result)).toContain("descriptionIsUntrustedData");
     }
+  });
+
+  it("carries multi-turn cart context through quantity edits and safe dish swaps", async () => {
+    const env = createTestEnv();
+    const user = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(user.token);
+    const provider = new MockProvider([
+      {
+        text: null,
+        toolCalls: [{ id: "add-paneer", name: "add_to_cart", args: { dishId: "D0006", quantity: 1 } }],
+      },
+      { text: "Added one Paneer Feast Platter to your cart.", toolCalls: [] },
+      {
+        text: null,
+        toolCalls: [{ id: "make-two", name: "add_to_cart", args: { dishId: "D0006", quantity: 1 } }],
+      },
+      { text: "Your cart now has two Paneer Feast Platters.", toolCalls: [] },
+      {
+        text: null,
+        toolCalls: [{
+          id: "swap-paneer",
+          name: "add_to_cart",
+          args: { dishId: "D0001", quantity: 1, replaceDishId: "D0006" },
+        }],
+      },
+      { text: "Swapped the paneer for mild Idli Sambar and kept the quantity at two.", toolCalls: [] },
+    ]);
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+
+    const first = await orchestrator.runTurn(auth, { userMessage: "Add one Paneer Feast Platter." });
+    expect(first.trace).toHaveLength(1);
+    expect(first.trace[0]).toMatchObject({ toolName: "add_to_cart", isError: false });
+
+    const second = await orchestrator.runTurn(auth, {
+      userMessage: "Make it two.",
+      history: first.messages,
+    });
+    expect(second.trace).toHaveLength(1);
+    expect(second.trace[0]).toMatchObject({ toolName: "add_to_cart", isError: false });
+    const doubled = await env.cartService.viewCart(auth);
+    expect(doubled.items).toHaveLength(1);
+    expect(doubled.items[0]).toMatchObject({ dishId: "D0006", quantity: 2 });
+
+    const third = await orchestrator.runTurn(auth, {
+      userMessage: "Swap the paneer for something less spicy.",
+      history: second.messages,
+    });
+    expect(third.trace).toHaveLength(1);
+    expect(third.trace[0]).toMatchObject({ toolName: "add_to_cart", isError: false });
+
+    const finalCart = await env.cartService.viewCart(auth);
+    expect(finalCart.items).toHaveLength(1);
+    expect(finalCart.items[0]).toMatchObject({ dishId: "D0001", quantity: 2, spiceLevel: 0 });
+    expect(finalCart.items.some((item) => item.dishId === "D0006")).toBe(false);
+
+    const secondTurnContext = JSON.stringify(provider.calls[2]!.messages).toLowerCase();
+    const thirdTurnContext = JSON.stringify(provider.calls[4]!.messages).toLowerCase();
+    expect(secondTurnContext).toContain("make it two");
+    expect(thirdTurnContext).toContain("paneer feast platter");
+    expect(thirdTurnContext).toContain("make it two");
+    expect(thirdTurnContext).toContain("swap the paneer");
+    expect(provider.calls[0]!.systemInstruction).toContain("ask exactly one concise clarifying question");
   });
 
   it("rejects unknown tools, spoofed userId/highValueApproved args, and strips client-supplied tool messages", async () => {
@@ -566,6 +685,7 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect(resB.trace[0]!.errorCode).toBe("EXPLICIT_CONFIRMATION_REQUIRED");
 
     // Valid server-issued approval token propagated from trusted layer succeeds
+    expect(await env.orderService.markPreviewPrompted(authA, hvPreview.confirmationId)).toBe(true);
     const approval = await env.orderService.approveHighValueOrder(authA, {
       confirmationId: hvPreview.confirmationId,
       expectedCartVersion: hvPreview.cartVersion,
@@ -591,7 +711,8 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
       orderService: env.orderService,
     });
     const resOk = await orchestratorOk.runTurn(authA, {
-      userMessage: "place my approved order",
+      userMessage: "yes",
+      confirmedOrderConfirmationId: hvPreview.confirmationId,
       approvedConfirmationTokens: {
         [hvPreview.confirmationId]: approval.approvalToken,
       },
@@ -703,6 +824,74 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
         }),
       ).rejects.toMatchObject({ code: testCase.code });
     }
+  });
+
+  it("retries one transient Gemini stream 503 before output and never retries after output", async () => {
+    let retryCalls = 0;
+    const retryClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async () => {
+          retryCalls += 1;
+          if (retryCalls === 1) {
+            throw Object.assign(new Error("503 UNAVAILABLE transient upstream error"), {
+              status: 503,
+              code: "UNAVAILABLE",
+            });
+          }
+          return (async function* () {
+            yield { text: "recovered" };
+          })();
+        }),
+      },
+    };
+    const retryProvider = new GeminiProvider({ client: retryClient, defaultTimeoutMs: 1_000 });
+    const recovered: string[] = [];
+    for await (const chunk of retryProvider.generateStream({
+      systemInstruction: "sys",
+      messages: [{ role: "user", text: "hello" }],
+      tools: [],
+    })) {
+      if (chunk.type === "text_delta") recovered.push(chunk.delta);
+    }
+    expect(retryCalls).toBe(2);
+    expect(recovered).toEqual(["recovered"]);
+
+    let noRetryCalls = 0;
+    const partialClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async () => {
+          noRetryCalls += 1;
+          return (async function* () {
+            yield { text: "already visible" };
+            throw Object.assign(new Error("503 UNAVAILABLE after partial output"), {
+              status: 503,
+              code: "UNAVAILABLE",
+            });
+          })();
+        }),
+      },
+    };
+    const partialProvider = new GeminiProvider({ client: partialClient, defaultTimeoutMs: 1_000 });
+    const partialOutput: string[] = [];
+    await expect(
+      (async () => {
+        for await (const chunk of partialProvider.generateStream({
+          systemInstruction: "sys",
+          messages: [{ role: "user", text: "hello" }],
+          tools: [],
+        })) {
+          if (chunk.type === "text_delta") partialOutput.push(chunk.delta);
+        }
+      })(),
+    ).rejects.toMatchObject({
+      code: "PROVIDER_UNAVAILABLE",
+      upstreamStatus: 503,
+      upstreamCode: "UNAVAILABLE",
+    });
+    expect(noRetryCalls).toBe(1);
+    expect(partialOutput).toEqual(["already visible"]);
   });
 
   it("reports a missing Gemini thought signature as an actionable continuation error", async () => {
@@ -859,4 +1048,135 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect("id" in (contents[1]!.parts![0]!.functionCall ?? {})).toBe(false);
     expect("id" in (contents[2]!.parts![0]!.functionResponse ?? {})).toBe(false);
   });
+  it("injects historical order preference memory into streamed Genie turns", async () => {
+    const env = createTestEnv();
+    const created = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(created.token);
+    await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await env.orderService.previewOrder(auth);
+    await env.orderService.placeOrder(auth, {
+      confirmationId: preview.confirmationId,
+      idempotencyKey: "memory-context-test",
+    });
+
+    const persistedMemory = await env.orderService.getPreferenceMemory(auth);
+    expect(persistedMemory.previousOrders).toBe(1);
+    expect(persistedMemory.frequentDishes).toEqual([
+      expect.objectContaining({ name: "Idli Sambar", orders: 1, quantity: 1 }),
+    ]);
+
+    const provider = new MockProvider([{ text: "Your usual Idli Sambar is available.", toolCalls: [] }]);
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+    for await (const _event of orchestrator.runTurnStream(auth, {
+      userMessage: "What is my usual?",
+    })) {
+      // Consume the streamed turn.
+    }
+
+    expect(provider.calls[0]?.systemInstruction).toContain("ACCOUNT PREFERENCE MEMORY");
+    expect(provider.calls[0]?.systemInstruction).toContain("Idli Sambar");
+    expect(provider.calls[0]?.systemInstruction).toMatch(/never override the current request/i);
+  });
+
+  it("places only the exact server-prompted preview after a separate trusted chat yes", async () => {
+    const env = createTestEnv();
+    const user = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(user.token);
+    await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await env.orderService.previewOrder(auth);
+    expect(await env.orderService.markPreviewPrompted(auth, preview.confirmationId)).toBe(true);
+    const authorization = await env.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId);
+    expect(authorization).toBe("explicit-chat-confirmation");
+
+    const provider = new MockProvider([
+      {
+        text: null,
+        toolCalls: [{
+          id: "chat-yes-place",
+          name: "place_order",
+          args: {
+            confirmationId: preview.confirmationId,
+            idempotencyKey: "trusted-chat-yes",
+          },
+        }],
+      },
+      { text: "Your order has been placed.", toolCalls: [] },
+    ]);
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+    const result = await orchestrator.runTurn(auth, {
+      userMessage: "yes",
+      confirmedOrderConfirmationId: preview.confirmationId,
+      approvedConfirmationTokens: {
+        [preview.confirmationId]: authorization,
+      },
+    });
+    expect(result.trace).toContainEqual(expect.objectContaining({
+      toolName: "place_order",
+      isError: false,
+    }));
+    expect(env.fixture.stores.orders.size).toBe(1);
+  });
+
+  it("rejects place_order when the model only sees an untrusted historical preview and no server yes", async () => {
+    const env = createTestEnv();
+    const user = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(user.token);
+    await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await env.orderService.previewOrder(auth);
+    expect(await env.orderService.markPreviewPrompted(auth, preview.confirmationId)).toBe(true);
+
+    const provider = new MockProvider([
+      {
+        text: null,
+        toolCalls: [{
+          id: "untrusted-history-place",
+          name: "place_order",
+          args: {
+            confirmationId: preview.confirmationId,
+            idempotencyKey: "untrusted-history-no",
+          },
+        }],
+      },
+      { text: "I still need confirmation.", toolCalls: [] },
+    ]);
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+    const result = await orchestrator.runTurn(auth, {
+      userMessage: "yes",
+      history: [{ role: "assistant", text: `Preview reference: ${preview.confirmationId}. Reply yes to confirm.` }],
+    });
+    expect(result.trace).toContainEqual(expect.objectContaining({
+      toolName: "place_order",
+      isError: true,
+      errorCode: "EXPLICIT_CONFIRMATION_REQUIRED",
+    }));
+    expect(env.fixture.stores.orders.size).toBe(0);
+  });
+
 });

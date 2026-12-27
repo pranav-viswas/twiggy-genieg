@@ -52,11 +52,19 @@ export interface ChatRouteDependencies {
   /** Optional injected provider for isolated tests; defaults lazily to GeminiProvider. */
   llmProvider?: LlmProvider;
   maxIterations?: number;
+  requestTimeoutMs?: number;
   rateLimitMaxRequests?: number;
 }
 
 function formatSseEvent(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+/** Accept only a short, standalone affirmative as a checkout confirmation. */
+function isExplicitCheckoutAffirmative(value: string): boolean {
+  return /^(?:yes|yes please|yes, please|yep|yeah|confirm|confirm order|place it|place the order|go ahead|proceed)[.!]*$/i.test(
+    value.trim(),
+  );
 }
 
 export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependencies): void {
@@ -119,7 +127,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         catalogService: deps.catalogService,
         cartService: deps.cartService,
         orderService: deps.orderService,
-        maxIterations: deps.maxIterations ?? 6,
+        maxIterations: deps.maxIterations ?? 5,
+        requestTimeoutMs: deps.requestTimeoutMs ?? 50_000,
       });
 
       const incoming = request.body.messages;
@@ -129,7 +138,21 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         text: m.content,
       }));
 
-      // Begin SSE response ONLY after authentication, validation, rate limit, and provider init succeed.
+      // A separate affirmative can only confirm a preview that the server previously
+      // marked as shown for this user's unchanged, unexpired cart.
+      let confirmedOrderConfirmationId: string | undefined;
+      let approvedConfirmationTokens: Record<string, string> | undefined;
+      if (isExplicitCheckoutAffirmative(lastUserMessage)) {
+        const pendingId = await deps.orderService.getLatestPendingConfirmationId(auth);
+        if (pendingId) {
+          confirmedOrderConfirmationId = pendingId;
+          const authorization = await deps.orderService.getChatConfirmationAuthorization(auth, pendingId);
+          if (authorization) approvedConfirmationTokens = { [pendingId]: authorization };
+        }
+      }
+
+      // Begin SSE response ONLY after authentication, validation, rate limit, provider init and
+      // server-side checkout confirmation resolution succeed.
       reply.hijack();
       const rawRes = reply.raw;
       const sseHeaders: Record<string, string> = {
@@ -171,13 +194,33 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
       };
 
       try {
+        let previewConfirmationIdToMark: string | null = null;
         for await (const event of orchestrator.runTurnStream(
           auth,
-          { userMessage: lastUserMessage, history },
+          {
+            userMessage: lastUserMessage,
+            history,
+            ...(confirmedOrderConfirmationId ? { confirmedOrderConfirmationId } : {}),
+            ...(approvedConfirmationTokens ? { approvedConfirmationTokens } : {}),
+          },
           { signal: abortController.signal },
         )) {
+          if (event.type === "tool_result" && event.toolName === "preview_order") {
+            const candidate = event.summary.confirmationId;
+            previewConfirmationIdToMark = typeof candidate === "string" ? candidate : null;
+          }
           if (!safeWrite(event.type, event)) {
             break;
+          }
+          if (
+            event.type === "message_complete" &&
+            previewConfirmationIdToMark &&
+            event.reply.includes(previewConfirmationIdToMark) &&
+            /\b(?:yes|confirm)\b/i.test(event.reply)
+          ) {
+            // Persist only after the client-facing preview and affirmative prompt were emitted.
+            await deps.orderService.markPreviewPrompted(auth, previewConfirmationIdToMark).catch(() => false);
+            previewConfirmationIdToMark = null;
           }
         }
       } catch {

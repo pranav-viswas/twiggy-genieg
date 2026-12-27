@@ -27,6 +27,12 @@ async function request<T>(path: string, token: string, init?: RequestInit): Prom
   return (await res.json()) as T;
 }
 
+export interface DeliveryRouteDto {
+  restaurant: { lat: number; lng: number };
+  delivery: { lat: number; lng: number };
+  straightLineDistanceKm: number;
+}
+
 export interface OrderPreviewDto {
   confirmationId: string;
   cartId: string;
@@ -40,6 +46,7 @@ export interface OrderPreviewDto {
   totalRupees: number;
   etaMinutes: number;
   deliveryAddress: string | null;
+  deliveryRoute: DeliveryRouteDto | null;
   withinBudget: boolean;
   requiresHighValueApproval: boolean;
   expiresAt: string;
@@ -114,4 +121,89 @@ export async function cancelOrder(token: string, id: string, reason?: string): P
     method: "POST",
     body: JSON.stringify(reason ? { reason } : {}),
   });
+}
+export interface LiveOrderStatus {
+  orderId: string;
+  status: string;
+  etaMinutes: number;
+  events: Array<{ status: string; note: string | null; createdAt: string }>;
+  updatedAt: string;
+}
+
+/**
+ * Connects to the authenticated order-status SSE endpoint and reconnects
+ * when a serverless function closes its stream. Stops on delivered/cancelled.
+ */
+export async function streamOrderUpdates(
+  token: string,
+  orderId: string,
+  signal: AbortSignal,
+  onUpdate: (update: LiveOrderStatus) => void,
+): Promise<void> {
+  const terminal = new Set(["DELIVERED", "CANCELLED"]);
+  while (!signal.aborted) {
+    const response = await fetch(
+      `${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/stream`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+        cache: "no-store",
+        signal,
+      },
+    );
+    if (!response.ok) {
+      let message = `Live tracking failed with status ${response.status}.`;
+      try {
+        const body = (await response.json()) as { error?: { message?: string } };
+        message = body.error?.message ?? message;
+      } catch {
+        // Preserve the safe status-based message.
+      }
+      throw new ApiClientError(response.status, "TRACKING_FAILED", message);
+    }
+    if (!response.body) {
+      throw new ApiClientError(502, "TRACKING_STREAM_MISSING", "Live tracking stream was empty.");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finished = false;
+    try {
+      while (!finished && !signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary >= 0) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const eventName = frame.split("\n").find((line) => line.startsWith("event: "))?.slice(7);
+          const dataLine = frame.split("\n").find((line) => line.startsWith("data: "));
+          if (eventName === "order_status" && dataLine) {
+            const update = JSON.parse(dataLine.slice(6)) as LiveOrderStatus;
+            onUpdate(update);
+            if (terminal.has(update.status)) {
+              finished = true;
+              break;
+            }
+          } else if (eventName === "tracking_error") {
+            throw new Error("Live tracking temporarily disconnected.");
+          }
+          boundary = buffer.indexOf("\n\n");
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
+    if (signal.aborted || finished) return;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 750);
+      signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        resolve();
+      }, { once: true });
+    });
+  }
 }

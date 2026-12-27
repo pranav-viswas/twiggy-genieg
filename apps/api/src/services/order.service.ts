@@ -46,6 +46,11 @@ export interface OrderPreviewDto {
   totalRupees: number;
   etaMinutes: number;
   deliveryAddress: string | null;
+  deliveryRoute: {
+    restaurant: { lat: number; lng: number };
+    delivery: { lat: number; lng: number };
+    straightLineDistanceKm: number;
+  } | null;
   withinBudget: boolean;
   requiresHighValueApproval: boolean;
   expiresAt: Date;
@@ -110,6 +115,20 @@ function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date)
   if (elapsedMinutes >= 2) return "ACCEPTED";
   // Normalize orders from the legacy CONFIRMED status into the required lifecycle.
   return status === "CONFIRMED" ? "PLACED" : status;
+}
+
+function calculateStraightLineDistanceKm(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number },
+): number {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const earthRadiusKm = 6_371;
+  const deltaLat = radians(to.lat - from.lat);
+  const deltaLng = radians(to.lng - from.lng);
+  const a =
+    Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(radians(from.lat)) * Math.cos(radians(to.lat)) * Math.sin(deltaLng / 2) ** 2;
+  return Number((earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
 }
 
 function safeTimingEqualHex(a: string, b: string): boolean {
@@ -330,6 +349,16 @@ export class OrderService {
         totalRupees: paiseToRupees(pricing.totalPaise),
         etaMinutes: eta.totalEtaMinutes,
         deliveryAddress: auth.profile.address ?? null,
+        deliveryRoute: userCoords
+          ? {
+              restaurant: { lat: cart.restaurant.lat, lng: cart.restaurant.lng },
+              delivery: userCoords,
+              straightLineDistanceKm: calculateStraightLineDistanceKm(
+                { lat: cart.restaurant.lat, lng: cart.restaurant.lng },
+                userCoords,
+              ),
+            }
+          : null,
         withinBudget,
         requiresHighValueApproval: pricing.requiresHighValueApproval,
         expiresAt,
@@ -679,6 +708,192 @@ export class OrderService {
       }
       throw err;
     }
+  }
+
+  /**
+   * Marks a preview as shown only after the streamed assistant reply contains
+   * the exact preview reference and asks for an affirmative confirmation.
+   * Client-supplied history alone can never mark a preview as prompted.
+   */
+  async markPreviewPrompted(auth: AuthContext, confirmationId: string): Promise<boolean> {
+    const now = this.clock();
+    const cart = await this.db.cart.findUnique({
+      where: { userId: auth.userId },
+      include: { items: true },
+    });
+    if (!cart || cart.items.length === 0) return false;
+
+    const confirmation = await this.db.orderConfirmation.findFirst({
+      where: { id: confirmationId, userId: auth.userId },
+    });
+    if (
+      !confirmation ||
+      confirmation.cartId !== cart.id ||
+      confirmation.cartVersion !== cart.version ||
+      confirmation.consumedAt !== null ||
+      confirmation.invalidatedAt !== null ||
+      confirmation.expiresAt.getTime() <= now.getTime()
+    ) {
+      return false;
+    }
+
+    const updated = await this.db.orderConfirmation.updateMany({
+      where: {
+        id: confirmation.id,
+        userId: auth.userId,
+        cartId: cart.id,
+        cartVersion: cart.version,
+        consumedAt: null,
+        invalidatedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { promptedAt: now },
+    });
+    return updated.count === 1;
+  }
+
+  /**
+   * Returns the most recent still-current preview whose confirmation prompt
+   * was emitted to this authenticated user. Unprompted previews are not eligible.
+   */
+  async getLatestPendingConfirmationId(auth: AuthContext): Promise<string | null> {
+    const now = this.clock();
+    const [cart, confirmations] = await Promise.all([
+      this.db.cart.findUnique({
+        where: { userId: auth.userId },
+        include: { items: true },
+      }),
+      this.db.orderConfirmation.findMany({
+        where: {
+          userId: auth.userId,
+          consumedAt: null,
+          invalidatedAt: null,
+          promptedAt: { not: null },
+          expiresAt: { gt: now },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      }),
+    ]);
+    if (!cart || cart.items.length === 0) return null;
+    const matching = confirmations.find(
+      (confirmation) =>
+        confirmation.cartId === cart.id && confirmation.cartVersion === cart.version,
+    );
+    return matching?.id ?? null;
+  }
+
+  /**
+   * Server-only authorization for a separate affirmative chat turn.
+   * Low-value previews receive a non-secret authorization sentinel. High-value
+   * orders receive the actual HMAC only after the independent approval endpoint
+   * recorded and verified it. The client/model never supplies this map.
+   */
+  async getChatConfirmationAuthorization(
+    auth: AuthContext,
+    confirmationId: string,
+  ): Promise<string | null> {
+    const now = this.clock();
+    const confirmation = await this.db.orderConfirmation.findFirst({
+      where: { id: confirmationId, userId: auth.userId },
+    });
+    if (
+      !confirmation ||
+      confirmation.promptedAt === null ||
+      confirmation.consumedAt !== null ||
+      confirmation.invalidatedAt !== null ||
+      confirmation.expiresAt.getTime() <= now.getTime()
+    ) {
+      return null;
+    }
+
+    const cart = await this.db.cart.findUnique({
+      where: { userId: auth.userId },
+      include: { items: true },
+    });
+    if (
+      !cart ||
+      cart.items.length === 0 ||
+      cart.id !== confirmation.cartId ||
+      cart.version !== confirmation.cartVersion
+    ) {
+      return null;
+    }
+
+    if (!confirmation.requiresHighValueApproval) {
+      return "explicit-chat-confirmation";
+    }
+    if (
+      !confirmation.highValueApprovedAt ||
+      !confirmation.highValueApprovalTokenHash
+    ) {
+      return null;
+    }
+
+    const token = this.computeHighValueApprovalToken({
+      confirmationId: confirmation.id,
+      userId: auth.userId,
+      cartVersion: confirmation.cartVersion,
+      totalPaise: confirmation.totalPaise,
+    });
+    if (!safeTimingEqualHex(hashToken(token), confirmation.highValueApprovalTokenHash)) {
+      return null;
+    }
+    return token;
+  }
+
+  /**
+   * Builds compact preference hints from this authenticated user's own recent orders.
+   * Historical content is data only; current diet, allergen, budget and confirmation
+   * constraints always take precedence in the agent's system instruction.
+   */
+  async getPreferenceMemory(auth: AuthContext): Promise<{
+    previousOrders: number;
+    frequentDishes: Array<{ name: string; orders: number; quantity: number }>;
+    recentOrders: Array<{
+      restaurant: string;
+      items: Array<{ name: string; quantity: number }>;
+      status: string;
+      createdAt: string;
+    }>;
+  }> {
+    const orders = await this.db.order.findMany({
+      where: { userId: auth.userId, status: { not: "CANCELLED" } },
+      include: { items: true, restaurant: true },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+
+    const dishCounts = new Map<string, { orders: number; quantity: number }>();
+    for (const order of orders) {
+      const seenInOrder = new Set<string>();
+      for (const item of order.items) {
+        const existing = dishCounts.get(item.dishNameSnapshot) ?? { orders: 0, quantity: 0 };
+        existing.quantity += item.quantity;
+        if (!seenInOrder.has(item.dishNameSnapshot)) {
+          existing.orders += 1;
+          seenInOrder.add(item.dishNameSnapshot);
+        }
+        dishCounts.set(item.dishNameSnapshot, existing);
+      }
+    }
+
+    const frequentDishes = [...dishCounts.entries()]
+      .map(([name, counts]) => ({ name, ...counts }))
+      .sort((a, b) => b.orders - a.orders || b.quantity - a.quantity || a.name.localeCompare(b.name))
+      .slice(0, 5);
+
+    const recentOrders = orders.slice(0, 5).map((order) => ({
+      restaurant: order.restaurant?.name ?? "Unknown restaurant",
+      items: order.items.map((item) => ({
+        name: item.dishNameSnapshot,
+        quantity: item.quantity,
+      })),
+      status: order.status,
+      createdAt: order.createdAt.toISOString(),
+    }));
+
+    return { previousOrders: orders.length, frequentDishes, recentOrders };
   }
 
   /** Tracks an order belonging strictly to the authenticated user (prevents IDOR). */

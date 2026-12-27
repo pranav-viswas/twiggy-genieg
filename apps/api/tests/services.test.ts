@@ -340,6 +340,47 @@ describe("Phase 2A Core Domain Services", () => {
     ).rejects.toMatchObject({ code: "CONFIRMATION_INVALID" });
   });
 
+  it("atomically swaps a cart dish, preserves quantity, and leaves the old item untouched when the replacement is unsafe", async () => {
+    const f = buildFixture();
+    const user = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await f.authService.verifyBearerToken(user.token);
+
+    await f.cartService.addToCart(auth, { dishId: "D0006", quantity: 2 });
+    const previewBeforeSwap = await f.orderService.previewOrder(auth);
+
+    await expect(
+      f.cartService.addToCart(auth, {
+        dishId: "D0004",
+        quantity: 1,
+        replaceDishId: "D0006",
+      }),
+    ).rejects.toMatchObject({ code: "SAFETY_VIOLATION" });
+
+    const unchanged = await f.cartService.viewCart(auth);
+    expect(unchanged.items).toHaveLength(1);
+    expect(unchanged.items[0]).toMatchObject({ dishId: "D0006", quantity: 2 });
+
+    const swapped = await f.cartService.addToCart(auth, {
+      dishId: "D0001",
+      quantity: 1,
+      replaceDishId: "D0006",
+    });
+    expect(swapped.items).toHaveLength(1);
+    expect(swapped.items[0]).toMatchObject({ dishId: "D0001", quantity: 2 });
+    expect(swapped.items.some((item) => item.dishId === "D0006")).toBe(false);
+
+    await expect(
+      f.orderService.placeOrder(auth, {
+        confirmationId: previewBeforeSwap.confirmationId,
+        idempotencyKey: "stale-confirmation-after-swap",
+      }),
+    ).rejects.toMatchObject({ code: "CONFIRMATION_INVALID" });
+  });
+
   it("enforces fail-closed explicit high-value approval above ₹2,000", async () => {
     const f = buildFixture();
     const user = await f.authService.createEvalUserAndToken({
@@ -515,6 +556,126 @@ describe("Phase 2A Core Domain Services", () => {
 
     f.advanceMinutes(20);
     expect((await f.orderService.trackOrder(auth, placed.order.id)).status).toBe("DELIVERED");
+  });
+
+  it("builds per-account preference memory from recent orders without crossing users", async () => {
+    const f = buildFixture();
+    const firstUser = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const firstAuth = await f.authService.verifyBearerToken(firstUser.token);
+
+    for (const idempotencyKey of ["preference-order-1", "preference-order-2"]) {
+      await f.cartService.addToCart(firstAuth, { dishId: "D0001", quantity: 1 });
+      const preview = await f.orderService.previewOrder(firstAuth);
+      await f.orderService.placeOrder(firstAuth, {
+        confirmationId: preview.confirmationId,
+        idempotencyKey,
+      });
+    }
+
+    const memory = await f.orderService.getPreferenceMemory(firstAuth);
+    expect(memory.previousOrders).toBe(2);
+    expect(memory.frequentDishes).toEqual([
+      expect.objectContaining({ name: "Idli Sambar", orders: 2, quantity: 2 }),
+    ]);
+    expect(memory.recentOrders).toHaveLength(2);
+    expect(memory.recentOrders.every((order) => order.restaurant === "Chaat Hub 1")).toBe(true);
+
+    const secondUser = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const secondAuth = await f.authService.verifyBearerToken(secondUser.token);
+    const secondMemory = await f.orderService.getPreferenceMemory(secondAuth);
+    expect(secondMemory.previousOrders).toBe(0);
+    expect(secondMemory.frequentDishes).toHaveLength(0);
+    expect(secondMemory.recentOrders).toHaveLength(0);
+  });
+
+  it("includes a straight-line delivery route when the account has a saved pin", async () => {
+    const f = buildFixture();
+    const created = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const initialAuth = await f.authService.verifyBearerToken(created.token);
+    await f.authService.updateDeliveryLocation(initialAuth, { lat: 12.9352, lng: 77.6245 });
+    const auth = await f.authService.verifyBearerToken(created.token);
+
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await f.orderService.previewOrder(auth);
+    expect(preview.deliveryRoute).toMatchObject({
+      restaurant: { lat: 12.9716, lng: 77.5946 },
+      delivery: { lat: 12.9352, lng: 77.6245 },
+    });
+    expect(preview.deliveryRoute?.straightLineDistanceKm).toBeGreaterThan(0);
+  });
+
+  it("authorizes a separate chat yes only after the exact low-value preview was shown", async () => {
+    const f = buildFixture();
+    const user = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await f.authService.verifyBearerToken(user.token);
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await f.orderService.previewOrder(auth);
+
+    expect(await f.orderService.getLatestPendingConfirmationId(auth)).toBeNull();
+    expect(await f.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId)).toBeNull();
+
+    expect(await f.orderService.markPreviewPrompted(auth, preview.confirmationId)).toBe(true);
+    expect(await f.orderService.getLatestPendingConfirmationId(auth)).toBe(preview.confirmationId);
+    expect(await f.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId)).toBe(
+      "explicit-chat-confirmation",
+    );
+
+    const otherUser = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const otherAuth = await f.authService.verifyBearerToken(otherUser.token);
+    expect(await f.orderService.getLatestPendingConfirmationId(otherAuth)).toBeNull();
+    expect(await f.orderService.getChatConfirmationAuthorization(otherAuth, preview.confirmationId)).toBeNull();
+
+    // Any cart mutation invalidates the authority to confirm the old preview.
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    expect(await f.orderService.getLatestPendingConfirmationId(auth)).toBeNull();
+    expect(await f.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId)).toBeNull();
+  });
+
+  it("requires independent high-value HMAC approval even after a chat yes was shown", async () => {
+    const f = buildFixture();
+    const user = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await f.authService.verifyBearerToken(user.token);
+    await f.cartService.addToCart(auth, { dishId: "D0006", quantity: 1 });
+    const preview = await f.orderService.previewOrder(auth);
+    expect(preview.requiresHighValueApproval).toBe(true);
+
+    expect(await f.orderService.markPreviewPrompted(auth, preview.confirmationId)).toBe(true);
+    expect(await f.orderService.getLatestPendingConfirmationId(auth)).toBe(preview.confirmationId);
+    expect(await f.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId)).toBeNull();
+
+    const approval = await f.orderService.approveHighValueOrder(auth, {
+      confirmationId: preview.confirmationId,
+      expectedCartVersion: preview.cartVersion,
+      expectedTotalPaise: preview.totalPaise,
+      method: "explicit_user_action",
+    });
+    expect(await f.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId)).toBe(
+      approval.approvalToken,
+    );
   });
 
 });

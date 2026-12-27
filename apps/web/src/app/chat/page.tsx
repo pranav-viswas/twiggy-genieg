@@ -8,7 +8,7 @@ import { CartPanel } from "@/components/CartPanel";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ToolTraceCard, type UiToolTrace } from "@/components/ToolTraceCard";
 import * as cartApi from "@/lib/cart";
-import type { OrderPreviewDto } from "@/lib/order";
+import type { LiveOrderStatus, OrderPreviewDto } from "@/lib/order";
 import {
   ApiClientError,
   fetchRestaurantMenu,
@@ -190,6 +190,25 @@ export default function ChatWorkspacePage() {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages]);
+
+  const handleOrderStatusUpdate = useCallback((update: LiveOrderStatus) => {
+    const label = update.status.replaceAll("_", " ").toLowerCase();
+    const eventNote = update.events[update.events.length - 1]?.note;
+    const content = [
+      `Live order update · ${label.charAt(0).toUpperCase() + label.slice(1)}`,
+      `Order: ${update.orderId}`,
+      `Estimated delivery: ${update.etaMinutes} min`,
+      eventNote ? `Update: ${eventNote}` : "",
+    ].filter(Boolean).join("\n");
+    const messageId = `live-order-${update.orderId}`;
+    setMessages((prev) => {
+      const index = prev.findIndex((message) => message.id === messageId);
+      if (index < 0) return [...prev, { id: messageId, role: "assistant", content }];
+      return prev.map((message) =>
+        message.id === messageId ? { ...message, content } : message,
+      );
+    });
+  }, []);
 
   const handleResetSession = async () => {
     abortRef.current?.abort();
@@ -634,6 +653,7 @@ export default function ChatWorkspacePage() {
             agentPreview={agentPreview}
             agentOrderId={agentOrderId}
             agentOrderRefreshKey={agentOrderRefreshKey}
+            onOrderStatusUpdate={handleOrderStatusUpdate}
             refreshKey={cartRefreshKey}
             notice={cartNotice}
             onUnauthorized={() => {

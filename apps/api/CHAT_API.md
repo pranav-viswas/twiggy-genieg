@@ -1,6 +1,6 @@
 # Twiggy Genie — Authenticated Streaming Chat API (`POST /api/chat`)
 
-Phase 4B exposes an authenticated **Server-Sent Events (SSE)** streaming chat endpoint backed by `AgentOrchestrator.runTurnStream()`, `GeminiProvider` (`@google/genai` `1.52.0` `models.generateContentStream`), and the authoritative Phase 2A domain services.
+Phase 4B exposes an authenticated **Server-Sent Events (SSE)** chat endpoint backed by `AgentOrchestrator.runTurnStream()`, `GeminiProvider` (`@google/genai` `1.52.0`), and the authoritative commerce services. Tool-enabled turns authenticated with a Gemini Developer API key use `models.generateContent` because the Developer API does not support streaming function calling; text-only turns may use `models.generateContentStream`. The browser still receives SSE lifecycle, tool-call, tool-result, and completion events in both cases.
 
 ---
 
@@ -50,7 +50,7 @@ Every event is emitted as `event: <type>\ndata: <json>\n\n`:
 | `message_complete` | `{ "type": "message_complete", "reply": "...", "iterations": 2, "iterationsExhausted": false }` |
 | `error` | `{ "type": "error", "code": "RATE_LIMITED", "message": "..." }` |
 
-No event IDs are emitted because the endpoint does not offer server-side replay/resumption. Raw Bearer tokens, HMAC approval tokens, API keys, stack traces, and internal DB errors are never emitted.
+No event IDs are emitted because the endpoint does not offer server-side replay/resumption. Successful `message_complete` events include aggregated token-usage metadata when the provider returns it. Raw Bearer tokens, HMAC approval tokens, API keys, stack traces, and internal DB errors are never emitted.
 
 ---
 

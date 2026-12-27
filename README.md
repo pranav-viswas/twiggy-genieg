@@ -6,10 +6,12 @@ Describe a meal in natural language — for example, “Find spicy vegetarian fo
 
 ## Feature summary
 
-- Personal signup/login, saved diet/allergen/city/budget/address preferences and per-user cart/order isolation.
+- Personal signup/login, saved diet/allergen/city/budget/address preferences, optional user-approved delivery coordinates and per-user cart/order isolation.
 - Restaurant and dish discovery with city, cuisine, rating, spice, diet, allergens, delivered budget, open-status and ETA filters.
-- Live cart, quantity updates/removal, itemized pricing, expiring order preview, explicit confirmation, ₹2,000 high-value approval, idempotent order placement, tracking and cancellation.
-- Gemini Helium tool-calling agent with streamed responses and visible tool traces.
+- Live cart with responsive +/− quantity controls, duplicate-dish merging, removal, itemized pricing, expiring order preview, explicit confirmation, ₹2,000 high-value approval, idempotent order placement, tracking and cancellation.
+- Delivery route preview from a user-approved location pin, with restaurant and delivery markers, straight-line distance and ETA, plus one-click Google Maps driving directions for the actual road route. The in-app line is illustrative, not turn-by-turn navigation or courier GPS.
+- Gemini Helium tool-calling agent with multi-turn context, quantity edits, safe same-restaurant dish swaps, one-question ambiguity handling, cart preview before checkout, and visible tool traces.
+- Account-scoped preference memory based on the user's prior non-cancelled orders, plus SSE order-status updates written into the chat.
 - Authenticated Streamable HTTP MCP server at /mcp with the exact eight required tools.
 - Server-side safety checks, fail-closed allergen handling, strict input schemas, prompt-injection isolation and transactional order validation.
 
@@ -104,19 +106,23 @@ Discovery does not silently add food. Order placement requires preview plus expl
 
 ## Real Gemini evaluation
 
-Add the API key as a GitHub repository Actions secret named GEMINI_API_KEY (do not paste it into chat or commit it). Open GitHub → Actions → Gemini Helium evaluation (isolated PostgreSQL) → Run workflow. Start with 2 intents, then run 25 (brief minimum) or all 40.
+The isolated evaluation workflow uses the repository Actions secret `GEMINI_API_KEY`, verifies the original dataset archive, and runs against disposable PostgreSQL. It does not write to Neon production or deploy to Vercel.
 
-The workflow downloads and verifies the original archive, creates disposable PostgreSQL, checks a real Gemini tool-call round-trip, runs the evaluator and uploads a JSON artifact. It does not use Neon production and does not deploy to Vercel.
+Tool-enabled turns authenticated with an AI Studio API key use `generateContent` because the Gemini Developer API does not support streaming function calls. Twiggy Genie still streams its response lifecycle and tool traces to the browser over SSE; text-only model turns can use token streaming.
 
-No real Gemini evaluation score is claimed yet. Genuine task checks, 40/13 pass rates, violations, tool calls, latency, token usage and estimated cost belong in docs/EVAL_RESULTS.md only after an actual run.
+**25-intent live evaluation:** [run #52100157380 and its JSON artifact](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52100157380) attempted all 25 intents. **0/25 completed end-to-end and 0/25 were full task passes.** The provider returned 7 HTTP 503, 5 HTTP 504, and 13 HTTP 429 `RESOURCE_EXHAUSTED` responses. The latter confirms that this key/project hit an explicit rate-limit or quota boundary during the batch; the new key did not sustain 25 sequential requests.
+
+The run recorded 3 tool calls total (0.12 per intent). Attempted latency averaged 14.16 seconds, with P50 94 ms and P95 44.97 seconds; the low median reflects fast 429 rejections, not fast successful replies. No token-usage metadata was returned, so estimated cost is **unavailable**, not $0. Four intents had partial deterministic checks pass before provider failure; those are not successful end-to-end tasks. No safety violation was observed in the partial traces, but 0 completed turns means the full safety scenarios remain unverified.
+
+The evaluator was updated so only completed assistant turns count as task passes; partial deterministic checks are reported separately. Do not treat missing outputs or partial checks as task success. Do not launch the all-40 batch until the Google AI Studio project quota is restored or the Actions secret is replaced with a key from a project that has available quota. Never paste the key into chat.
 
 ## Verification snapshot
 
-Latest green pre-deployment CI: [run #51952187077](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/51952187077), commit 9317b492224ba76346a1e43d3ef25cdcb5e80e40.
+The latest hardening-branch backend checks [run #52104693491](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52104693491) passed fresh PostgreSQL migrations and idempotent seeding, workspace typecheck, lint, API/MCP/database integration tests, browser smoke and the full workspace build. Playwright verified four cart quantity button interactions and totals, the user-approved delivery pin, Google Maps driving directions, order placement and SSE status updates in chat, high-value approval, logout and login.
 
-Passed: fresh PostgreSQL migrations and history check, repeatable seed, DB fixture verification, typecheck, lint, API/MCP integration tests, Chromium browser flows (mobile/desktop, normal and high-value order, account logout/login) and full workspace build. The browser test stubs only model SSE content; auth, catalog, cart, approval and order APIs use the real Fastify server and disposable PostgreSQL.
+The real Gemini 2-intent smoke [run #52098481637](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52098481637) passed the function-call diagnostic but its agent turns returned upstream 503 and 504 errors. It produced no completed intent or usable token/cost metadata. The 25-intent evaluation remains the M6 release gate.
 
-The real Gemini diagnostic and 25/40-intent run remain release gates. Production deployment is intentionally held until they pass.
+The hardening work is on draft PR #4 and has not been merged or deployed. Production `main` and its Vercel deployment remain unchanged.
 
 ## Project documents
 

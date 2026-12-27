@@ -106,6 +106,13 @@ const addToCartSchema = z
       .boolean()
       .optional()
       .describe("If true, clears items from a previous restaurant before adding."),
+    replaceDishId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .optional()
+      .describe("Existing dish ID in the current cart to replace with this dish; keeps its quantity and only allows same-restaurant swaps."),
   })
   .strict();
 
@@ -240,7 +247,7 @@ export function buildToolRegistry(): ReadonlyMap<string, RegisteredTool> {
     ),
     makeTool(
       "add_to_cart",
-      "Add a dish to the authenticated user's cart after validating restaurant open status, dish availability, dietary compatibility, allergen safety, and single-restaurant rules. Increments cart version and invalidates previous order confirmations.",
+      "Add a dish to the authenticated user's cart after validating restaurant open status, dish availability, dietary compatibility, allergen safety, and single-restaurant rules. For a same-restaurant swap, pass replaceDishId with the existing cart dish ID; the server atomically replaces that line and preserves its quantity. Increments cart version and invalidates previous order confirmations.",
       addToCartSchema,
       async (auth, raw, deps) => {
         const args = raw as z.infer<typeof addToCartSchema>;
@@ -248,6 +255,7 @@ export function buildToolRegistry(): ReadonlyMap<string, RegisteredTool> {
           dishId: args.dishId,
           quantity: args.quantity,
           replaceCart: args.replaceCart,
+          replaceDishId: args.replaceDishId,
         });
       },
     ),

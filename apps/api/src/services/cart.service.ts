@@ -20,6 +20,8 @@ export interface AddToCartInput {
   quantity: number;
   /** If true, clears items from a previous restaurant before adding this dish. */
   replaceCart?: boolean;
+  /** Existing same-restaurant cart dish to atomically replace; its quantity is preserved. */
+  replaceDishId?: string;
 }
 
 export interface CartItemDto {
@@ -324,6 +326,34 @@ export class CartService {
           data: { userId: auth.userId, restaurantId: dish.restaurantId, version: 1 },
           include: { items: true },
         });
+      }
+
+      let quantityToAdd = input.quantity;
+      if (input.replaceDishId) {
+        if (input.replaceDishId === dish.id) {
+          throw new DomainError(
+            "VALIDATION_ERROR",
+            "replaceDishId must identify a different dish already in the cart.",
+            400,
+          );
+        }
+        const replacedItem = cart.items.find((item) => item.dishId === input.replaceDishId);
+        if (!replacedItem) {
+          throw new DomainError(
+            "NOT_FOUND",
+            `Dish "${input.replaceDishId}" is not in your cart; no items were changed.`,
+            404,
+          );
+        }
+        if (cart.restaurantId !== dish.restaurantId) {
+          throw new DomainError(
+            "CROSS_RESTAURANT_CONFLICT",
+            "A dish can only be swapped for another dish from the same restaurant. Use the explicit cart replacement flow to change restaurants.",
+            409,
+          );
+        }
+        quantityToAdd = replacedItem.quantity;
+        await tx.cartItem.delete({ where: { id: replacedItem.id } });
       } else if (
         cart.restaurantId !== null &&
         cart.restaurantId !== dish.restaurantId &&
@@ -347,14 +377,14 @@ export class CartService {
       if (existingItem) {
         await tx.cartItem.update({
           where: { id: existingItem.id },
-          data: { quantity: existingItem.quantity + input.quantity },
+          data: { quantity: existingItem.quantity + quantityToAdd },
         });
       } else {
         await tx.cartItem.create({
           data: {
             cartId: cart.id,
             dishId: dish.id,
-            quantity: input.quantity,
+            quantity: quantityToAdd,
           },
         });
       }

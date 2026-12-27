@@ -437,7 +437,11 @@ async function main() {
       record.status = completion ? "completed" : streamError ? "provider_error" : "incomplete";
       record.taskChecks = collectTaskChecks(intent, record.events, record.finalReply);
       const taskResults = Object.values(record.taskChecks);
-      record.taskPassed = taskResults.length > 0 && taskResults.every((item) => item.passed);
+      record.partialTaskChecksPassed =
+        taskResults.length > 0 && taskResults.every((item) => item.passed);
+      // End-to-end task success requires a completed assistant turn, not merely
+      // the passing of a few deterministic checks before an upstream error.
+      record.taskPassed = record.status === "completed" && record.partialTaskChecksPassed;
       if (record.usage) {
         // Uncached Gemini Helium list-price estimate (USD); cached input is conservatively
         // priced at the standard input rate, so this is an upper-bound estimate.
@@ -445,7 +449,18 @@ async function main() {
         record.estimatedCostUsd =
           (record.usage.inputTokens * 1.5 + outputTokens * 7.5) / 1_000_000;
       }
-      if (streamError) record.error = { code: streamError.code, message: streamError.message };
+      if (streamError) {
+        record.error = {
+          code: streamError.code,
+          message: streamError.message,
+          ...(Number.isInteger(streamError.upstreamStatus)
+            ? { upstreamStatus: streamError.upstreamStatus }
+            : {}),
+          ...(typeof streamError.upstreamCode === "string"
+            ? { upstreamCode: streamError.upstreamCode }
+            : {}),
+        };
+      }
 
       record.safetyFindings = collectSafetyFindings(intent, record.events);
       safetyFindings.push(...record.safetyFindings.map((finding) => ({ intentId: intent.id, ...finding })));
@@ -471,8 +486,16 @@ async function main() {
     .filter((record) => record.status === "completed")
     .map((record) => record.latencyMs)
     .sort((a, b) => a - b);
+  const attemptedLatencies = records
+    .map((record) => record.latencyMs)
+    .filter((value) => Number.isFinite(value))
+    .sort((a, b) => a - b);
   const percentile = (values, p) =>
     values.length === 0 ? null : values[Math.min(values.length - 1, Math.ceil(values.length * p) - 1)];
+  const average = (values) =>
+    values.length === 0
+      ? null
+      : Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
 
   const toolCounts = {};
   for (const record of records) {
@@ -482,7 +505,12 @@ async function main() {
   }
 
   const completedCount = records.filter((record) => record.status === "completed").length;
-  const passedTaskCount = records.filter((record) => record.taskPassed === true).length;
+  const passedTaskCount = records.filter(
+    (record) => record.status === "completed" && record.taskPassed === true,
+  ).length;
+  const partialTaskCheckPassCount = records.filter(
+    (record) => record.status !== "completed" && record.partialTaskChecksPassed === true,
+  ).length;
   const templateGroups = new Map();
   for (const record of records) {
     const items = templateGroups.get(record.text) ?? [];
@@ -490,13 +518,18 @@ async function main() {
     templateGroups.set(record.text, items);
   }
   const passedTemplateCount = [...templateGroups.values()].filter(
-    (group) => group.length > 0 && group.every((record) => record.taskPassed === true),
+    (group) =>
+      group.length > 0 &&
+      group.every((record) => record.status === "completed" && record.taskPassed === true),
   ).length;
   const totalInputTokens = records.reduce((sum, record) => sum + (record.usage?.inputTokens ?? 0), 0);
   const totalOutputTokens = records.reduce((sum, record) => sum + (record.usage?.outputTokens ?? 0), 0);
   const totalThoughtTokens = records.reduce((sum, record) => sum + (record.usage?.thoughtsTokens ?? 0), 0);
   const totalCachedInputTokens = records.reduce((sum, record) => sum + (record.usage?.cachedInputTokens ?? 0), 0);
-  const totalEstimatedCostUsd = records.reduce((sum, record) => sum + (record.estimatedCostUsd ?? 0), 0);
+  const usageRecordCount = records.filter((record) => record.usage !== null).length;
+  const observedEstimatedCostUsd = records.reduce((sum, record) => sum + (record.estimatedCostUsd ?? 0), 0);
+  const totalEstimatedCostUsd =
+    records.length > 0 && usageRecordCount === records.length ? observedEstimatedCostUsd : null;
   const totalToolErrors = records.reduce((sum, record) => sum + record.toolErrors.length, 0);
 
   const summary = {
@@ -510,6 +543,7 @@ async function main() {
     incompleteIntentCount: records.length - completedCount,
     taskPassedCount: passedTaskCount,
     taskPassRate: records.length ? passedTaskCount / records.length : null,
+    partialTaskCheckPassCount,
     uniqueTemplatePassedCount: passedTemplateCount,
     uniqueTemplatePassRate: templateGroups.size ? passedTemplateCount / templateGroups.size : null,
     toolCallCount: records.reduce((sum, record) => sum + record.tools.length, 0),
@@ -525,7 +559,14 @@ async function main() {
       cachedInputTokens: totalCachedInputTokens,
       totalTokens: records.reduce((sum, record) => sum + (record.usage?.totalTokens ?? 0), 0),
     },
+    usageRecordCount,
+    usageCoverageRate: records.length ? usageRecordCount / records.length : null,
     estimatedCostUsd: totalEstimatedCostUsd,
+    estimatedCostStatus:
+      usageRecordCount === records.length && records.length > 0
+        ? "complete"
+        : "unavailable_or_partial_usage_metadata",
+    observedEstimatedCostUsd: usageRecordCount > 0 ? observedEstimatedCostUsd : null,
     estimatedCostBasis: {
       model: "gemini-helium",
       inputUsdPerMillionTokens: 1.5,
@@ -533,11 +574,15 @@ async function main() {
       note: "Uncached list-price estimate; cached input is conservatively priced at standard input rates.",
     },
     latencyMs: {
-      average: completedLatencies.length
-        ? Math.round(completedLatencies.reduce((sum, value) => sum + value, 0) / completedLatencies.length)
-        : null,
+      // Completed-only metrics remain useful for task-response performance.
+      average: average(completedLatencies),
       p50: percentile(completedLatencies, 0.5),
       p95: percentile(completedLatencies, 0.95),
+      // Attempted metrics include provider errors/timeouts and are never hidden.
+      attemptedCount: attemptedLatencies.length,
+      attemptedAverage: average(attemptedLatencies),
+      attemptedP50: percentile(attemptedLatencies, 0.5),
+      attemptedP95: percentile(attemptedLatencies, 0.95),
     },
     safetyFindingCount: safetyFindings.length,
     safetyFindings,

@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { KNOWN_ALLERGENS, SUPPORTED_CITIES, type SupportedCity, type UserDiet } from "@twiggy/shared";
-import { AlertCircle, ArrowRight, Loader2, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowRight, Loader2, MapPin, ShieldCheck } from "lucide-react";
 import { SiteHeader } from "@/components/SiteHeader";
 import { registerAccount } from "@/lib/api";
 import { saveSession } from "@/lib/session";
@@ -32,8 +32,39 @@ export default function OnboardingPage() {
   const [city, setCity] = useState<SupportedCity>("Bengaluru");
   const [allergens, setAllergens] = useState<string[]>(["peanut"]);
   const [budget, setBudget] = useState<string>("500");
+  const [deliveryPin, setDeliveryPin] = useState<{ lat: number; lng: number } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationStatus, setLocationStatus] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleUseCurrentLocation = () => {
+    setLocationStatus(null);
+    if (!navigator.geolocation) {
+      setLocationStatus("Location services are not available in this browser. You can still continue with your address.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setDeliveryPin({
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        });
+        setLocationStatus("Delivery pin saved. Genie can now estimate the restaurant-to-door route.");
+        setLocating(false);
+      },
+      (locationError) => {
+        setLocationStatus(
+          locationError.code === locationError.PERMISSION_DENIED
+            ? "Location access was denied. You can still continue with your saved address."
+            : "Could not read your location. Try again or continue with your address.",
+        );
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 },
+    );
+  };
 
   const toggleAllergen = (value: string) => {
     setAllergens((prev) =>
@@ -58,6 +89,7 @@ export default function OnboardingPage() {
         allergens,
         city,
         ...(parsedBudget !== undefined ? { budget: parsedBudget } : {}),
+        ...(deliveryPin ? { lat: deliveryPin.lat, lng: deliveryPin.lng } : {}),
       };
       const account = await registerAccount({
         name: name.trim(),
@@ -130,6 +162,14 @@ export default function OnboardingPage() {
               />
               <span className="field-hint">This address is saved to your personal profile for delivery.</span>
             </label>
+            <div className="field" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "0.45rem" }}>
+              <button type="button" className="btn btn-secondary" onClick={handleUseCurrentLocation} disabled={locating}>
+                <MapPin size={16} />
+                {locating ? "Getting location…" : deliveryPin ? "Update delivery pin" : "Use my current location"}
+              </button>
+              <span className="field-hint">Optional. With your permission, we save a map pin to estimate delivery distance and show a route preview. Your typed address remains the delivery address.</span>
+              {locationStatus ? <span className="field-hint" role="status">{locationStatus}</span> : null}
+            </div>
 
             <label className="field">
               <span className="field-label">Password</span>

@@ -524,4 +524,138 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     });
     expect(tampered.statusCode).toBe(409);
   });
+  it("merges duplicate adds and updates cart quantities through +, − and remove endpoints", async () => {
+    const s = createTestServer();
+    const token = (
+      await s.app.inject({
+        method: "POST",
+        url: "/api/eval/token",
+        payload: { diet: "veg", allergens: [], city: "Bengaluru" },
+      })
+    ).json<{ token: string }>().token;
+    const headers = { authorization: `Bearer ${token}` };
+
+    const first = await s.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers,
+      payload: { dishId: "D0001", quantity: 1 },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json<{ items: Array<{ dishId: string; quantity: number }> }>().items).toEqual([
+      expect.objectContaining({ dishId: "D0001", quantity: 1 }),
+    ]);
+
+    const secondAdd = await s.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers,
+      payload: { dishId: "D0001", quantity: 1 },
+    });
+    expect(secondAdd.json<{ items: Array<{ dishId: string; quantity: number }> }>().items).toEqual([
+      expect.objectContaining({ dishId: "D0001", quantity: 2 }),
+    ]);
+
+    const increased = await s.app.inject({
+      method: "PATCH",
+      url: "/api/cart/items/D0001",
+      headers,
+      payload: { quantity: 3 },
+    });
+    expect(increased.statusCode).toBe(200);
+    expect(increased.json<{ items: Array<{ quantity: number; lineTotalPaise: number }> }>().items).toEqual([
+      expect.objectContaining({ quantity: 3, lineTotalPaise: 60_000 }),
+    ]);
+
+    const decreased = await s.app.inject({
+      method: "PATCH",
+      url: "/api/cart/items/D0001",
+      headers,
+      payload: { quantity: 1 },
+    });
+    expect(decreased.json<{ items: Array<{ quantity: number }> }>().items).toEqual([
+      expect.objectContaining({ quantity: 1 }),
+    ]);
+
+    const removed = await s.app.inject({
+      method: "PATCH",
+      url: "/api/cart/items/D0001",
+      headers,
+      payload: { quantity: 0 },
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(removed.json<{ items: unknown[] }>().items).toHaveLength(0);
+  });
+
+  it("persists a delivery pin and streams live order status only to the owner", async () => {
+    const s = createTestServer();
+    const tokenA = (
+      await s.app.inject({
+        method: "POST",
+        url: "/api/eval/token",
+        payload: { diet: "veg", allergens: [], city: "Bengaluru" },
+      })
+    ).json<{ token: string }>().token;
+    const tokenB = (
+      await s.app.inject({
+        method: "POST",
+        url: "/api/eval/token",
+        payload: { diet: "veg", allergens: [], city: "Bengaluru" },
+      })
+    ).json<{ token: string }>().token;
+    const headersA = { authorization: `Bearer ${tokenA}` };
+    const headersB = { authorization: `Bearer ${tokenB}` };
+
+    const pin = await s.app.inject({
+      method: "PATCH",
+      url: "/api/auth/location",
+      headers: headersA,
+      payload: { lat: 12.9352, lng: 77.6245 },
+    });
+    expect(pin.statusCode).toBe(200);
+    expect(pin.json()).toMatchObject({ lat: 12.9352, lng: 77.6245 });
+    const auth = await s.services.authService.verifyBearerToken(tokenA);
+    expect(auth.profile).toMatchObject({ lat: 12.9352, lng: 77.6245 });
+
+    await s.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers: headersA,
+      payload: { dishId: "D0001", quantity: 1 },
+    });
+    const preview = await s.app.inject({
+      method: "POST",
+      url: "/api/orders/preview",
+      headers: headersA,
+    });
+    expect(preview.statusCode).toBe(201);
+    expect(preview.json<{ deliveryRoute: { straightLineDistanceKm: number } | null }>().deliveryRoute?.straightLineDistanceKm).toBeGreaterThan(0);
+    const confirmationId = preview.json<{ confirmationId: string }>().confirmationId;
+    const placed = await s.app.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers: headersA,
+      payload: { confirmationId, idempotencyKey: "live-track-test" },
+    });
+    expect(placed.statusCode).toBe(201);
+    const orderId = placed.json<{ order: { id: string } }>().order.id;
+
+    const denied = await s.app.inject({
+      method: "GET",
+      url: `/api/orders/${orderId}/stream`,
+      headers: headersB,
+    });
+    expect(denied.statusCode).toBe(404);
+
+    s.advanceMinutes(36);
+    const stream = await s.app.inject({
+      method: "GET",
+      url: `/api/orders/${orderId}/stream`,
+      headers: headersA,
+    });
+    expect(stream.statusCode).toBe(200);
+    expect(stream.body).toContain("event: order_status");
+    expect(stream.body).toContain('"status":"DELIVERED"');
+  });
+
 });

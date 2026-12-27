@@ -96,6 +96,7 @@ type OrderConfirmationRow = {
   expiresAt: Date;
   invalidatedAt: Date | null;
   consumedAt: Date | null;
+  promptedAt: Date | null;
   createdAt: Date;
 };
 
@@ -234,10 +235,26 @@ export function createInMemoryDb(seed?: {
         .filter((e) => e.orderId === order.id)
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
     }
+    if (include?.restaurant) {
+      result.restaurant = restaurants.get(order.restaurantId) ?? null;
+    }
     return result;
   };
 
   const client = {
+    userProfile: {
+      async update(args: {
+        where: { userId: string };
+        data: { lat: number; lng: number };
+      }) {
+        const profile = profiles.get(args.where.userId);
+        if (!profile) throw new Error("User profile not found.");
+        profile.lat = args.data.lat;
+        profile.lng = args.data.lng;
+        profile.updatedAt = new Date(now);
+        return { ...profile };
+      },
+    },
     user: {
       async create(args: { data: Record<string, unknown>; include?: { profile?: boolean } }) {
         const id = crypto.randomUUID();
@@ -438,7 +455,34 @@ export function createInMemoryDb(seed?: {
       },
     },
     orderConfirmation: {
-      async create(args: { data: Omit<OrderConfirmationRow, "id" | "highValueApprovedAt" | "highValueApprovalMethod" | "highValueApprovalTokenHash" | "invalidatedAt" | "consumedAt" | "createdAt"> }) {
+      async findMany(args: {
+        where: {
+          userId: string;
+          consumedAt?: null;
+          invalidatedAt?: null;
+          promptedAt?: { not: null };
+          expiresAt?: { gt: Date };
+        };
+        orderBy?: { createdAt?: "asc" | "desc" };
+        take?: number;
+      }) {
+        let found = [...confirmations.values()].filter((confirmation) => {
+          if (confirmation.userId !== args.where.userId) return false;
+          if (args.where.consumedAt === null && confirmation.consumedAt !== null) return false;
+          if (args.where.invalidatedAt === null && confirmation.invalidatedAt !== null) return false;
+          if (args.where.promptedAt?.not !== undefined && confirmation.promptedAt === null) return false;
+          if (args.where.expiresAt?.gt && confirmation.expiresAt.getTime() <= args.where.expiresAt.gt.getTime()) return false;
+          return true;
+        });
+        if (args.orderBy?.createdAt === "desc") {
+          found = found.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        } else if (args.orderBy?.createdAt === "asc") {
+          found = found.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+        }
+        if (typeof args.take === "number") found = found.slice(0, args.take);
+        return found.map((confirmation) => ({ ...confirmation }));
+      },
+      async create(args: { data: Omit<OrderConfirmationRow, "id" | "highValueApprovedAt" | "highValueApprovalMethod" | "highValueApprovalTokenHash" | "invalidatedAt" | "consumedAt" | "promptedAt" | "createdAt"> }) {
         const row: OrderConfirmationRow = {
           id: crypto.randomUUID(),
           ...args.data,
@@ -447,6 +491,7 @@ export function createInMemoryDb(seed?: {
           highValueApprovalTokenHash: null,
           invalidatedAt: null,
           consumedAt: null,
+          promptedAt: null,
           createdAt: now,
         };
         confirmations.set(row.id, row);
@@ -462,6 +507,7 @@ export function createInMemoryDb(seed?: {
           id?: string;
           userId?: string;
           cartId?: string;
+          cartVersion?: number;
           consumedAt?: null;
           invalidatedAt?: null;
           expiresAt?: { gt: Date };
@@ -473,6 +519,7 @@ export function createInMemoryDb(seed?: {
           if (args.where.id && c.id !== args.where.id) continue;
           if (args.where.userId && c.userId !== args.where.userId) continue;
           if (args.where.cartId && c.cartId !== args.where.cartId) continue;
+          if (args.where.cartVersion !== undefined && c.cartVersion !== args.where.cartVersion) continue;
           if (args.where.consumedAt === null && c.consumedAt !== null) continue;
           if (args.where.invalidatedAt === null && c.invalidatedAt !== null) continue;
           if (args.where.expiresAt?.gt && c.expiresAt.getTime() <= args.where.expiresAt.gt.getTime()) {
@@ -485,6 +532,25 @@ export function createInMemoryDb(seed?: {
       },
     },
     order: {
+      async findMany(args: {
+        where?: { userId?: string; status?: { not?: OrderRow["status"] } };
+        include?: Record<string, unknown>;
+        orderBy?: { createdAt?: "asc" | "desc" };
+        take?: number;
+      }) {
+        let found = [...orders.values()].filter((order) => {
+          if (args.where?.userId && order.userId !== args.where.userId) return false;
+          if (args.where?.status?.not && order.status === args.where.status.not) return false;
+          return true;
+        });
+        if (args.orderBy?.createdAt === "desc") {
+          found = found.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        } else if (args.orderBy?.createdAt === "asc") {
+          found = found.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+        }
+        if (typeof args.take === "number") found = found.slice(0, args.take);
+        return found.map((order) => attachOrder(order, args.include));
+      },
       async findUnique(args: {
         where: { userId_idempotencyKey: { userId: string; idempotencyKey: string } };
         include?: Record<string, unknown>;

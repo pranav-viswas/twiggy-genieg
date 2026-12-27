@@ -43,6 +43,7 @@ export interface GeminiClientLike {
       contents: Content[];
       config?: {
         systemInstruction?: string;
+        httpOptions?: { timeout?: number };
         tools?: Array<{
           functionDeclarations: Array<{
             name: string;
@@ -71,6 +72,7 @@ export interface GeminiClientLike {
       contents: Content[];
       config?: {
         systemInstruction?: string;
+        httpOptions?: { timeout?: number };
         tools?: Array<{
           functionDeclarations: Array<{
             name: string;
@@ -98,7 +100,7 @@ export interface GeminiProviderOptions {
 }
 
 const DEFAULT_GEMINI_MODEL = "gemini-helium";
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 50_000;
 
 function mapGeminiUsage(metadata?: GeminiUsageMetadataLike): LlmUsage | undefined {
   if (!metadata) return undefined;
@@ -224,11 +226,21 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
     lower.includes("rate limit") ||
     lower.includes("resource_exhausted")
   ) {
+    const upstreamCode =
+      errorCode.includes("resource_exhausted") || lower.includes("resource_exhausted")
+        ? "RESOURCE_EXHAUSTED"
+        : typeof errorRecord.code === "string" && /^[A-Z0-9_]{1,64}$/i.test(errorRecord.code)
+          ? errorRecord.code.toUpperCase()
+          : undefined;
     return new LlmProviderError(
       "RATE_LIMITED",
       "Gemini rate limit or quota was reached. Check the Google AI Studio quota and retry later.",
       providerName,
       true,
+      {
+        ...(httpStatus ? { upstreamStatus: httpStatus } : {}),
+        ...(upstreamCode ? { upstreamCode } : {}),
+      },
     );
   }
   if (
@@ -284,11 +296,16 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
     );
   }
   if (httpStatus !== undefined && httpStatus >= 500) {
+    const upstreamCode =
+      typeof errorRecord.code === "string" && /^[A-Z0-9_]{1,64}$/i.test(errorRecord.code)
+        ? errorRecord.code.toUpperCase()
+        : undefined;
     return new LlmProviderError(
       "PROVIDER_UNAVAILABLE",
       "Gemini is temporarily unavailable. Please retry shortly.",
       providerName,
       true,
+      { upstreamStatus: httpStatus, ...(upstreamCode ? { upstreamCode } : {}) },
     );
   }
 
@@ -342,6 +359,7 @@ export class GeminiProvider implements LlmProvider {
       contents,
       config: {
         systemInstruction: input.systemInstruction,
+        httpOptions: { timeout: timeoutMs },
         tools:
           input.tools.length > 0
             ? [
@@ -412,6 +430,31 @@ export class GeminiProvider implements LlmProvider {
    * - Stops cleanly on AbortSignal cancellation or timeout.
    */
   async *generateStream(input: LlmGenerateInput): AsyncGenerator<LlmStreamChunk> {
+    if (input.signal?.aborted) return;
+
+    // The Gemini Developer API (AI Studio API-key auth) supports function calling
+    // through generateContent, but does not support streaming function calling.
+    // Keep browser SSE/tool traces while using a normal model response for any
+    // turn that declares tools. Text-only turns can still use true token streaming.
+    if (input.tools.length > 0) {
+      const output = await this.generate(input);
+      if (input.signal?.aborted) return;
+      if (output.text) yield { type: "text_delta", delta: output.text };
+      for (const toolCall of output.toolCalls) {
+        if (input.signal?.aborted) return;
+        yield { type: "tool_call", toolCall };
+      }
+      yield { type: "done", finishReason: output.finishReason, usage: output.usage };
+      return;
+    }
+
+    yield* this.generateStreamAttempt(input, 0);
+  }
+
+  private async *generateStreamAttempt(
+    input: LlmGenerateInput,
+    retryAttempt: number,
+  ): AsyncGenerator<LlmStreamChunk> {
     if (!this.client.models.generateContentStream) {
       const output = await this.generate(input);
       if (output.text) {
@@ -435,6 +478,7 @@ export class GeminiProvider implements LlmProvider {
     let abortHandler: (() => void) | undefined;
     let iterator: AsyncIterator<GeminiStreamChunkLike> | undefined;
     let streamFinished = false;
+    let emittedOutput = false;
 
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
@@ -470,6 +514,7 @@ export class GeminiProvider implements LlmProvider {
           contents,
           config: {
             systemInstruction: input.systemInstruction,
+            httpOptions: { timeout: timeoutMs },
             tools:
               input.tools.length > 0
                 ? [
@@ -519,9 +564,11 @@ export class GeminiProvider implements LlmProvider {
           for (const part of parts) {
             if (part.thought === true) continue;
             if (typeof part.text === "string" && part.text.length > 0) {
+              emittedOutput = true;
               yield { type: "text_delta", delta: part.text };
             }
             if (part.functionCall) {
+              emittedOutput = true;
               yield {
                 type: "tool_call",
                 toolCall: {
@@ -544,9 +591,11 @@ export class GeminiProvider implements LlmProvider {
         }
 
         if (typeof chunk.text === "string" && chunk.text.length > 0) {
+          emittedOutput = true;
           yield { type: "text_delta", delta: chunk.text };
         }
         for (const fc of chunk.functionCalls ?? []) {
+          emittedOutput = true;
           yield {
             type: "tool_call",
             toolCall: {
@@ -567,7 +616,21 @@ export class GeminiProvider implements LlmProvider {
       yield { type: "done", finishReason, usage };
     } catch (err) {
       if (input.signal?.aborted) return;
-      throw mapProviderError(err, this.name);
+      const providerError = mapProviderError(err, this.name);
+      const transientServerError =
+        providerError.upstreamStatus !== undefined &&
+        [500, 502, 503, 504].includes(providerError.upstreamStatus);
+
+      // Retry at most once only when Gemini failed before emitting any model output.
+      // Retrying after a text delta or tool call could duplicate user-visible output or tool work.
+      if (retryAttempt === 0 && !emittedOutput && transientServerError) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        if (!input.signal?.aborted) {
+          yield* this.generateStreamAttempt(input, retryAttempt + 1);
+          return;
+        }
+      }
+      throw providerError;
     } finally {
       if (timer) clearTimeout(timer);
       if (abortHandler && input.signal) {
