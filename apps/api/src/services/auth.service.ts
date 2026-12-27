@@ -169,6 +169,8 @@ export class AuthService {
         ...(user.profile.budgetPaise !== null
           ? { budget: user.profile.budgetPaise / 100 }
           : {}),
+        lat: user.profile.lat,
+        lng: user.profile.lng,
       },
     };
   }
@@ -206,6 +208,8 @@ export class AuthService {
                 city: input.city,
                 address: input.address,
                 budgetPaise,
+                lat: input.lat ?? null,
+                lng: input.lng ?? null,
               },
             },
             cart: { create: { version: 1 } },
@@ -407,6 +411,28 @@ export class AuthService {
   async authenticateHeader(authorizationHeader: string | undefined): Promise<AuthContext> {
     const rawToken = extractBearerToken(authorizationHeader);
     return this.verifyBearerToken(rawToken);
+  }
+
+  /** Saves a delivery pin only to the authenticated user's own profile. */
+  async updateDeliveryLocation(
+    auth: AuthContext,
+    input: { lat: number; lng: number },
+  ): Promise<{ lat: number; lng: number }> {
+    if (
+      !Number.isFinite(input.lat) ||
+      input.lat < -90 ||
+      input.lat > 90 ||
+      !Number.isFinite(input.lng) ||
+      input.lng < -180 ||
+      input.lng > 180
+    ) {
+      throw new DomainError("VALIDATION_ERROR", "Delivery coordinates are outside valid ranges.", 400);
+    }
+    const updated = await this.db.userProfile.update({
+      where: { userId: auth.userId },
+      data: { lat: input.lat, lng: input.lng },
+    });
+    return { lat: updated.lat!, lng: updated.lng! };
   }
 
   /** Revokes a token only if it belongs to the authenticated user (prevents IDOR). */
