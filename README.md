@@ -9,7 +9,7 @@ Describe a meal in natural language — for example, “Find spicy vegetarian fo
 - Personal signup/login, saved diet/allergen/city/budget/address preferences, optional user-approved delivery coordinates and per-user cart/order isolation.
 - Restaurant and dish discovery with city, cuisine, rating, spice, diet, allergens, delivered budget, open-status and ETA filters.
 - Live cart with responsive +/− quantity controls, duplicate-dish merging, removal, itemized pricing, expiring order preview, explicit confirmation, ₹2,000 high-value approval, idempotent order placement, tracking and cancellation.
-- Delivery route preview from a user-approved location pin, with restaurant and delivery markers, straight-line distance and ETA. It is an illustrative preview, not turn-by-turn navigation or courier GPS.
+- Delivery route preview from a user-approved location pin, with restaurant and delivery markers, straight-line distance and ETA, plus a one-click Google Maps driving-directions link for the actual road route. The in-app schematic is illustrative, not courier GPS.
 - Gemini Helium tool-calling agent with multi-turn context, quantity edits, safe same-restaurant dish swaps, one-question ambiguity handling, cart preview before checkout, and visible tool traces.
 - Account-scoped preference memory based on the user's prior non-cancelled orders, plus SSE order-status updates written into the chat.
 - Authenticated Streamable HTTP MCP server at /mcp with the exact eight required tools.
