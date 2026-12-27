@@ -57,4 +57,24 @@ The evaluator records expected-task checks for the available expect fields (diet
 
 ## Results
 
-The evaluator and manual GitHub Actions workflow are implemented and pre-deployment CI-checked, but no real Gemini intent evaluation has been run yet. A live run requires the GitHub Actions repository secret GEMINI_API_KEY and the original archive, while connected only to a disposable test database. Do not insert placeholder, estimated, or fabricated scores here. After a real run, summarize the output JSON in this document and record the API/model version, run date, evaluated count, completion rate, tool errors, latency, objective safety findings, and reviewed examples.
+Live GitHub Actions evaluation runs were executed against disposable PostgreSQL using the configured `GEMINI_API_KEY` secret and the SHA-256-verified competition dataset (`data/raw/twiggy_genie_v1`). **No clean completed evaluation score exists yet** because upstream Gemini availability/timeout issues prevented intents from completing. Do not insert placeholder, estimated, or fabricated scores here.
+
+### Verified GitHub Actions Runs (2026-12-27)
+
+| Run | Branch | Model | Limit | Diagnostic | Completed | Task Passed | Tool Calls | Tool Errors | Latency (avg / P50 / P95) | Token Usage | Est. Cost (USD) | Safety Findings | Root Cause |
+| :--- | :--- | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| [#52100157380](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52100157380) | `evaluation/m4-m6-hardening-2026-12-27` | `gemini-helium` | 25 | HTTP 503 warning | 0 / 25 | 4 / 25 (16%) *(2 / 13 unique templates, 15.4%)* | 3 (`search_restaurants`: 2, `view_cart`: 1; avg 0.12) | 0 | N/A | 0 reported (coverage 0%) | Unavailable | N/A (not completed) | Upstream HTTP 503 / `provider_error` on all 25 intents |
+| [#52110819727](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52110819727) | `main` | `gemini-helium` | 2 | **PASSED** | 0 / 2 | 0 / 2 (0%) | 0 | 0 | `null` | 0 | `$0` | 0 | Hardcoded 30s stream timeout (`Gemini stream timed out after 30000ms.`) |
+| [#52111348463](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52111348463) | `fix/gemini-eval-timeout` | `gemini-helium` | 2 | Failed (45s timeout) | — | — | — | — | — | — | — | — | Old hardcoded 45s timeout in `check-gemini.ts` |
+| [#52111920192](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52111920192) | `fix/gemini-eval-timeout` | `gemini-2.5-flash` | 2 | Failed | — | — | — | — | — | — | — | — | `MODEL_UNAVAILABLE` — API key lacks access to `gemini-2.5-flash` |
+| [#52112117705](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52112117705) | `fix/gemini-eval-timeout` | `gemini-helium` | 2 | Failed (11s) | — | — | — | — | — | — | — | — | `PROVIDER_UNAVAILABLE` (HTTP 5xx/503) — *"Gemini is temporarily unavailable. Please retry shortly."* |
+
+> **Important honesty note on run `#52100157380`:** The automated `4 / 25` (`16%`) task-check count occurred despite `0 / 25` completed responses (`provider_error`). Those counts do **not** represent valid passing model completions; only a completed run without `provider_error` / `TIMEOUT` counts as a genuine baseline.
+
+### Key Findings & Next Step
+
+- **`GEMINI_API_KEY` is valid and configured** as a GitHub Actions secret (`gemini-helium` diagnostic passed in run `#52110819727`).
+- **Timeout blocker fixed on branch `fix/gemini-eval-timeout` (`b0da0c1`, `83f678d`):** `GeminiProvider`, `AgentOrchestrator`, and `check-gemini.ts` now honor `GEMINI_REQUEST_TIMEOUT_MS` (default `90_000` ms), and `gemini-evaluation.yml` accepts an optional `model` input (default `gemini-helium`) with `EVAL_TIMEOUT_MS: "240000"`.
+- **Remaining blocker:** External upstream availability/latency on `gemini-helium` (intermittent HTTP 503 / >45s responses) and restricted model access on the API key (`gemini-2.5-flash` returns `MODEL_UNAVAILABLE`).
+- **To record a real completed baseline:** Once `gemini-helium` stabilizes (or another model is enabled on the key), run **Actions → Gemini Helium evaluation (isolated PostgreSQL)** on `fix/gemini-eval-timeout` with `limit: 2`, then `limit: 25` (or `40`), and append the completed JSON summary here.
+
