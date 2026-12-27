@@ -121,7 +121,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDependen
         cartService: deps.cartService,
         orderService: deps.orderService,
         maxIterations: deps.maxIterations ?? 5,
-        requestTimeoutMs: deps.requestTimeoutMs ?? 45_000,
+        requestTimeoutMs: deps.requestTimeoutMs ?? 50_000,
       });
 
       const incoming = request.body.messages;
