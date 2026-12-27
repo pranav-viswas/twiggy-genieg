@@ -127,3 +127,10 @@ These are code/CI validations. The browser uses a mocked assistant stream; real 
 GitHub Actions run [#37](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52096664555) passed the repository-secret presence check, dataset checksum, disposable PostgreSQL migrations and seeding, then failed in the Gemini function-call diagnostic with `TIMEOUT` after **45,000 ms**. No HTTP status/upstream code was returned, the 2-intent evaluator did not start, and no intent metrics were produced. This does not prove that the key is invalid or over quota.
 
 The provider now passes the SDK's own `httpOptions.timeout` on both `generateContent` and `generateContentStream`, in addition to the application timeout race. This asks the SDK to abort the underlying HTTP request, rather than leaving a socket pending after the application has timed out. The transport change passed full backend CI run [#52097549122](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52097549122) and [#52097553705](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52097553705), both on commit `a7a6337954cc6251fb368ad8e25d481ea5a8a356`.
+
+
+### 27 December 2026 — 50-second Gemini timeout and retry
+
+The API-key-compatible tool-call diagnostic in run [#38](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52097839115) returned HTTP **504** at the **45-second** model-turn deadline. The transport now aborts the underlying SDK request via `httpOptions.timeout`, and the model-turn budget is set to **50 seconds** (five turns: 250 seconds maximum model wait) to allow a modest additional response window while staying below the configured 300-second Vercel API timeout.
+
+The latest full backend CI run [#52098202158](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52098202158) passed on `16495436c59a2111c6aaa0651dcc54d1e1faf94a`, including typecheck, lint, API/MCP/database tests, browser smoke and full workspace build. A new isolated 2-intent real Gemini smoke is now being started on this verified commit. No M6 task metrics are claimed until an evaluator JSON artifact is available.
