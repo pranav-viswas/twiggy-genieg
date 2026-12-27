@@ -256,7 +256,12 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
         messages: [{ role: "user", text: "hi" }],
         tools: [],
       }),
-    ).rejects.toMatchObject({ code: "RATE_LIMITED", retryable: true });
+    ).rejects.toMatchObject({
+        code: "RATE_LIMITED",
+        retryable: true,
+        upstreamStatus: 429,
+        upstreamCode: "RESOURCE_EXHAUSTED",
+      });
 
     const slowClient: GeminiClientLike = {
       models: {
