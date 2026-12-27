@@ -169,8 +169,9 @@ export class AuthService {
         ...(user.profile.budgetPaise !== null
           ? { budget: user.profile.budgetPaise / 100 }
           : {}),
-        lat: user.profile.lat,
-        lng: user.profile.lng,
+        ...(user.profile.lat !== null && user.profile.lng !== null
+          ? { lat: user.profile.lat, lng: user.profile.lng }
+          : {}),
       },
     };
   }
