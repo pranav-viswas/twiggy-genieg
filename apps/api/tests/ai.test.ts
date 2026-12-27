@@ -319,6 +319,7 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     for await (const chunk of provider.generateStream(input)) chunks.push(chunk);
 
     expect(client.models.generateContent).toHaveBeenCalledOnce();
+    expect(client.models.generateContent.mock.calls[0]?.[0].config?.httpOptions?.timeout).toBe(100);
     expect(client.models.generateContentStream).not.toHaveBeenCalled();
     expect(chunks).toContainEqual({ type: "tool_call", toolCall: functionCall });
     expect(chunks.at(-1)?.type).toBe("done");
