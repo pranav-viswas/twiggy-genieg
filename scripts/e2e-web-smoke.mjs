@@ -513,9 +513,12 @@ async function main() {
 
     // Confirm that logging out revokes the bearer token and an existing person can log back in.
     await page.getByRole("button", { name: "Log out" }).click();
-    // Revoking the token also terminates the active order SSE connection;
-    // the auth guard may route directly to /login instead of lingering at /.
-    await page.waitForURL("**/login");
+    // Explicit logout sends the user home; if the active SSE sees the revoked
+    // token first, the auth guard may instead land directly on /login.
+    await page.waitForURL((url) => url.pathname === "/" || url.pathname === "/login");
+    if (new URL(page.url()).pathname === "/") {
+      await page.locator(".hero-cta-row").getByRole("link", { name: "Log in" }).click();
+    }
     await page.getByRole("heading", { name: "Welcome back" }).waitFor();
     await page.getByLabel("Email address").fill("browser-smoke@twiggy.test");
     await page.getByLabel("Password").fill("CI-browser-smoke-password-123");
