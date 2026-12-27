@@ -134,3 +134,25 @@ The provider now passes the SDK's own `httpOptions.timeout` on both `generateCon
 The API-key-compatible tool-call diagnostic in run [#38](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52097839115) returned HTTP **504** at the **45-second** model-turn deadline. The transport now aborts the underlying SDK request via `httpOptions.timeout`, and the model-turn budget is set to **50 seconds** (five turns: 250 seconds maximum model wait) to allow a modest additional response window while staying below the configured 300-second Vercel API timeout.
 
 The latest full backend CI run [#52098202158](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52098202158) passed on `16495436c59a2111c6aaa0651dcc54d1e1faf94a`, including typecheck, lint, API/MCP/database tests, browser smoke and full workspace build. A new isolated 2-intent real Gemini smoke is now being started on this verified commit. No M6 task metrics are claimed until an evaluator JSON artifact is available.
+
+
+### 27 December 2026 — real 2-intent run #39 (50-second model budget)
+
+Workflow [#52098481637](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52098481637) passed the model tool-call round-trip diagnostic and started the actual evaluator on the isolated dataset/database. The JSON artifact is available at [twiggy-gemini-evaluation artifact](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52098481637/artifacts/17971274076).
+
+| Metric | Measured result |
+|---|---:|
+| Intents attempted / completed | 2 / 0 |
+| Task passes | 0/2 (0%) |
+| Tool calls | 1 total; 0.5 average |
+| Tool errors | 0 |
+| Safety findings in partial traces | 0 |
+| Attempted latency | 55,150 ms and 44,823 ms; average 49,987 ms, P50 44,823 ms, P95 55,150 ms |
+| Token usage metadata | Not returned by provider |
+| Estimated cost | Unavailable; do not interpret missing usage as $0 |
+
+Intent 1 (`order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian`) invoked `search_restaurants`. The returned candidate was vegetarian, contained no peanuts in its listed allergens, had spice level 3, final amount ₹122 including delivery and ETA 25 minutes. Its diet/allergen/budget partial checks passed. The following model turn returned upstream HTTP **503** before the agent could produce a final reply or order preview.
+
+Intent 2 (`get me a light jain lunch`) returned upstream HTTP **504** before any tool call. Neither intent reached checkout, so confirmation-before-order was not completed. No diet/allergen or unauthorized-order violation was observed in the partial events, but incomplete requests cannot establish the full safety gate.
+
+**Interpretation:** the model key can complete a basic function-call round trip, but real agent turns remain intermittently unavailable (503/504). This is not an invalid-key/quota diagnosis and does not establish competition-level reliability. The evaluator has been corrected to report failed-attempt latency and mark cost unavailable when token usage metadata is absent. A 25-intent batch is now being launched to measure the extent of the upstream failure across the competition set.
