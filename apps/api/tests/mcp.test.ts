@@ -365,6 +365,36 @@ describe("Phase 3 Remote MCP Server (Streamable HTTP)", () => {
     }
   });
 
+  it("supports safe same-restaurant dish replacement through the existing authenticated MCP tool", async () => {
+    const h = await startTestMcpServer();
+    const token = await createEvalToken(h, { diet: "veg", allergens: [], city: "Bengaluru" });
+    const { client, transport } = await connectMcpClient(h.mcpUrl, token);
+
+    try {
+      const initial = await client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: "D0006", quantity: 2 },
+      });
+      expect(initial.isError).toBeFalsy();
+
+      const swapped = await client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: "D0001", quantity: 1, replaceDishId: "D0006" },
+      });
+      expect(swapped.isError).toBeFalsy();
+
+      const cart = parseToolPayload<{
+        items: Array<{ dishId: string; quantity: number }>;
+      }>(swapped);
+      expect(cart.items).toHaveLength(1);
+      expect(cart.items[0]).toMatchObject({ dishId: "D0001", quantity: 2 });
+      expect(cart.items.some((item) => item.dishId === "D0006")).toBe(false);
+    } finally {
+      await transport.terminateSession();
+      await client.close();
+    }
+  });
+
   it("fails closed on high-value orders (> ₹2,000) without explicit server-issued approval", async () => {
     const h = await startTestMcpServer();
     const token = await createEvalToken(h, { diet: "veg", allergens: [], city: "Bengaluru" });

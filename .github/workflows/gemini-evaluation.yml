@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - backend-hardening-2026-12-25
+      - evaluation/m4-m6-hardening-2026-12-27
   workflow_dispatch:
     inputs:
       limit:

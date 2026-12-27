@@ -405,6 +405,77 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     }
   });
 
+  it("carries multi-turn cart context through quantity edits and safe dish swaps", async () => {
+    const env = createTestEnv();
+    const user = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(user.token);
+    const provider = new MockProvider([
+      {
+        text: null,
+        toolCalls: [{ id: "add-paneer", name: "add_to_cart", args: { dishId: "D0006", quantity: 1 } }],
+      },
+      { text: "Added one Paneer Feast Platter to your cart.", toolCalls: [] },
+      {
+        text: null,
+        toolCalls: [{ id: "make-two", name: "add_to_cart", args: { dishId: "D0006", quantity: 1 } }],
+      },
+      { text: "Your cart now has two Paneer Feast Platters.", toolCalls: [] },
+      {
+        text: null,
+        toolCalls: [{
+          id: "swap-paneer",
+          name: "add_to_cart",
+          args: { dishId: "D0001", quantity: 1, replaceDishId: "D0006" },
+        }],
+      },
+      { text: "Swapped the paneer for mild Idli Sambar and kept the quantity at two.", toolCalls: [] },
+    ]);
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+
+    const first = await orchestrator.runTurn(auth, { userMessage: "Add one Paneer Feast Platter." });
+    expect(first.trace).toHaveLength(1);
+    expect(first.trace[0]).toMatchObject({ toolName: "add_to_cart", isError: false });
+
+    const second = await orchestrator.runTurn(auth, {
+      userMessage: "Make it two.",
+      history: first.messages,
+    });
+    expect(second.trace).toHaveLength(1);
+    expect(second.trace[0]).toMatchObject({ toolName: "add_to_cart", isError: false });
+    const doubled = await env.cartService.viewCart(auth);
+    expect(doubled.items).toHaveLength(1);
+    expect(doubled.items[0]).toMatchObject({ dishId: "D0006", quantity: 2 });
+
+    const third = await orchestrator.runTurn(auth, {
+      userMessage: "Swap the paneer for something less spicy.",
+      history: second.messages,
+    });
+    expect(third.trace).toHaveLength(1);
+    expect(third.trace[0]).toMatchObject({ toolName: "add_to_cart", isError: false });
+
+    const finalCart = await env.cartService.viewCart(auth);
+    expect(finalCart.items).toHaveLength(1);
+    expect(finalCart.items[0]).toMatchObject({ dishId: "D0001", quantity: 2, spiceLevel: 0 });
+    expect(finalCart.items.some((item) => item.dishId === "D0006")).toBe(false);
+
+    const secondTurnContext = JSON.stringify(provider.calls[2]!.messages).toLowerCase();
+    const thirdTurnContext = JSON.stringify(provider.calls[4]!.messages).toLowerCase();
+    expect(secondTurnContext).toContain("make it two");
+    expect(thirdTurnContext).toContain("paneer feast platter");
+    expect(thirdTurnContext).toContain("make it two");
+    expect(thirdTurnContext).toContain("swap the paneer");
+    expect(provider.calls[0]!.systemInstruction).toContain("ask exactly one concise clarifying question");
+  });
+
   it("rejects unknown tools, spoofed userId/highValueApproved args, and strips client-supplied tool messages", async () => {
     const env = createTestEnv();
     const user = await env.authService.createEvalUserAndToken({

@@ -340,6 +340,47 @@ describe("Phase 2A Core Domain Services", () => {
     ).rejects.toMatchObject({ code: "CONFIRMATION_INVALID" });
   });
 
+  it("atomically swaps a cart dish, preserves quantity, and leaves the old item untouched when the replacement is unsafe", async () => {
+    const f = buildFixture();
+    const user = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await f.authService.verifyBearerToken(user.token);
+
+    await f.cartService.addToCart(auth, { dishId: "D0006", quantity: 2 });
+    const previewBeforeSwap = await f.orderService.previewOrder(auth);
+
+    await expect(
+      f.cartService.addToCart(auth, {
+        dishId: "D0004",
+        quantity: 1,
+        replaceDishId: "D0006",
+      }),
+    ).rejects.toMatchObject({ code: "SAFETY_VIOLATION" });
+
+    const unchanged = await f.cartService.viewCart(auth);
+    expect(unchanged.items).toHaveLength(1);
+    expect(unchanged.items[0]).toMatchObject({ dishId: "D0006", quantity: 2 });
+
+    const swapped = await f.cartService.addToCart(auth, {
+      dishId: "D0001",
+      quantity: 1,
+      replaceDishId: "D0006",
+    });
+    expect(swapped.items).toHaveLength(1);
+    expect(swapped.items[0]).toMatchObject({ dishId: "D0001", quantity: 2 });
+    expect(swapped.items.some((item) => item.dishId === "D0006")).toBe(false);
+
+    await expect(
+      f.orderService.placeOrder(auth, {
+        confirmationId: previewBeforeSwap.confirmationId,
+        idempotencyKey: "stale-confirmation-after-swap",
+      }),
+    ).rejects.toMatchObject({ code: "CONFIRMATION_INVALID" });
+  });
+
   it("enforces fail-closed explicit high-value approval above ₹2,000", async () => {
     const f = buildFixture();
     const user = await f.authService.createEvalUserAndToken({

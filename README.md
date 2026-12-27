@@ -9,7 +9,7 @@ Describe a meal in natural language — for example, “Find spicy vegetarian fo
 - Personal signup/login, saved diet/allergen/city/budget/address preferences and per-user cart/order isolation.
 - Restaurant and dish discovery with city, cuisine, rating, spice, diet, allergens, delivered budget, open-status and ETA filters.
 - Live cart, quantity updates/removal, itemized pricing, expiring order preview, explicit confirmation, ₹2,000 high-value approval, idempotent order placement, tracking and cancellation.
-- Gemini Helium tool-calling agent with streamed responses and visible tool traces.
+- Gemini Helium tool-calling agent with multi-turn context, quantity edits, safe same-restaurant dish swaps, streamed responses and visible tool traces.
 - Authenticated Streamable HTTP MCP server at /mcp with the exact eight required tools.
 - Server-side safety checks, fail-closed allergen handling, strict input schemas, prompt-injection isolation and transactional order validation.
 

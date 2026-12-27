@@ -246,7 +246,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
     "add_to_cart",
     {
       description:
-        "Add a dish to the authenticated user's cart after validating restaurant open status, dish availability, dietary compatibility, allergen safety, and single-restaurant cart rules. Increments cart version and invalidates previous order confirmations.",
+        "Add a dish to the authenticated user's cart after validating restaurant open status, dish availability, dietary compatibility, allergen safety, and single-restaurant cart rules. For a same-restaurant swap, pass replaceDishId with the current cart dish ID; the server atomically replaces the line and preserves quantity.",
       inputSchema: {
         dishId: z.string().trim().min(1).max(64).describe("Dish ID (e.g. D0001)."),
         quantity: z.number().int().min(1).max(50).describe("Quantity to add (1 to 50)."),
@@ -254,6 +254,13 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           .boolean()
           .optional()
           .describe("If true, clears items from a previous restaurant before adding."),
+        replaceDishId: z
+          .string()
+          .trim()
+          .min(1)
+          .max(64)
+          .optional()
+          .describe("Existing dish ID in the current cart to replace with this dish; keeps its quantity and only allows same-restaurant swaps."),
       },
     },
     async (args) => {
@@ -262,6 +269,7 @@ export function createTwiggyMcpServer(deps: McpToolDependencies): McpServer {
           dishId: args.dishId,
           quantity: args.quantity,
           replaceCart: args.replaceCart,
+          replaceDishId: args.replaceDishId,
         });
         return okResult(result);
       } catch (err) {
