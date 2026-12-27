@@ -58,7 +58,7 @@
 }
 
 html {
-  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -118,6 +118,7 @@ textarea {
   height: var(--nav-height);
   background: rgba(250, 247, 242, 0.9);
   backdrop-filter: blur(10px);
+  transform: translateZ(0);
   border-bottom: 1px solid var(--border-soft);
 }
 
@@ -631,6 +632,9 @@ textarea {
 .chat-messages {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
   padding: 1.25rem;
   display: flex;
   flex-direction: column;
@@ -751,6 +755,10 @@ textarea {
   top: calc(var(--nav-height) + 1.25rem);
   max-height: calc(100vh - var(--nav-height) - 2.5rem);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  transform: translateZ(0);
 }
 
 .restaurant-card {

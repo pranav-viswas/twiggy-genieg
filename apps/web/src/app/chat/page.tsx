@@ -83,6 +83,7 @@ export default function ChatWorkspacePage() {
   const abortRef = useRef<AbortController | null>(null);
   const toolArgsRef = useRef<Map<string, Record<string, unknown>>>(new Map());
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
 
   const [restaurants, setRestaurants] = useState<RestaurantSearchItem[]>([]);
   const [exactMissMessage, setExactMissMessage] = useState<string | null>(null);
@@ -186,7 +187,7 @@ export default function ChatWorkspacePage() {
   }, [router, runRestaurantSearch]);
 
   useEffect(() => {
-    if (scrollRef.current) {
+    if (scrollRef.current && stickToBottomRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages]);
@@ -262,6 +263,7 @@ export default function ChatWorkspacePage() {
         content: m.content,
       }));
 
+    stickToBottomRef.current = true;
     setMessages((prev) => [...prev, userMsg, assistantMsg]);
     setIsStreaming(true);
 
@@ -500,7 +502,14 @@ export default function ChatWorkspacePage() {
               <span className="badge badge-neutral">Phase 4C · Discovery</span>
             </div>
 
-            <div className="chat-messages" ref={scrollRef}>
+            <div
+              className="chat-messages"
+              ref={scrollRef}
+              onScroll={(event) => {
+                const el = event.currentTarget;
+                stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+              }}
+            >
               {messages.length === 0 ? (
                 <div
                   style={{
