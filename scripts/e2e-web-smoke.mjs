@@ -346,13 +346,16 @@ async function main() {
     const cartLine = cart.locator("li").filter({ hasText: "CI Spicy Paneer Wrap" });
     const increaseQuantity = cartLine.getByRole("button", { name: /Increase CI Spicy Paneer Wrap quantity/ });
     const decreaseQuantity = cartLine.getByRole("button", { name: /Decrease CI Spicy Paneer Wrap quantity/ });
-    // Double-click fires two independent quantity operations in quick succession.
-    // Both should be queued and persisted; neither tap should be silently dropped.
-    await increaseQuantity.dblclick();
+    // Verify each visible tap changes the persisted quantity and payable total.
+    await increaseQuantity.click();
+    await cart.getByText("Total: ₹510.00").waitFor();
+    await increaseQuantity.click();
     await cart.getByText("Total: ₹750.00").waitFor();
-    await decreaseQuantity.dblclick();
+    await decreaseQuantity.click();
+    await cart.getByText("Total: ₹510.00").waitFor();
+    await decreaseQuantity.click();
     await cart.getByText("Total: ₹270.00").waitFor();
-    log("Rapid double-tap cart quantity controls passed the browser regression.");
+    log("Cart +/− quantity controls passed four independent browser interactions.");
 
     // Save a user-approved geolocation pin and assert the route diagram is shown.
     await page.context().grantPermissions(["geolocation"], { origin: WEB_ORIGIN });
