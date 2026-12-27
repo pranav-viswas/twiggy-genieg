@@ -10,7 +10,7 @@ if (!apiKey || apiKey === "your_api_key_here") {
   process.exitCode = 1;
 } else {
   const model = process.env.GEMINI_MODEL?.trim() || "gemini-helium";
-  const provider = new GeminiProvider({ apiKey, model, defaultTimeoutMs: 45_000 });
+  const provider = new GeminiProvider({ apiKey, model, defaultTimeoutMs: 50_000 });
   const tool: ToolDeclaration = {
     name: "diagnostic_echo",
     description: "A local diagnostic function that returns the supplied value unchanged.",
@@ -37,7 +37,7 @@ if (!apiKey || apiKey === "your_api_key_here") {
       messages,
       tools: [tool],
       toolChoice,
-      timeoutMs: 45_000,
+      timeoutMs: 50_000,
     })) {
       chunks.push(chunk);
     }
