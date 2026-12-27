@@ -499,7 +499,6 @@ export default function ChatWorkspacePage() {
                   </div>
                 </div>
               </div>
-              <span className="badge badge-neutral">Phase 4C · Discovery</span>
             </div>
 
             <div

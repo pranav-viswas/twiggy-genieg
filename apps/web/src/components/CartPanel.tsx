@@ -664,7 +664,6 @@ export function CartPanel({
       <section className="card card-padded preference-memory-card" role="region" aria-label="Your usuals">
         <div className="preference-memory-header">
           <div>
-            <span className="field-hint">G2 · PRIVATE TO YOUR ACCOUNT</span>
             <h3>Your usuals</h3>
           </div>
           {preferenceMemory && preferenceMemory.previousOrders > 0 ? (

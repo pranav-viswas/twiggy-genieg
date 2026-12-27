@@ -26,17 +26,19 @@ export function SiteHeader({
           <span>Twiggy Genie</span>
         </Link>
 
-        <nav className="nav-links" aria-label="Primary navigation">
-          <Link href="/#how-it-works" className="nav-link">
-            How it works
-          </Link>
-          <Link href="/#safety" className="nav-link">
-            Safety
-          </Link>
-          <Link href="/#examples" className="nav-link">
-            Examples
-          </Link>
-        </nav>
+        {!sessionCity && !onResetSession ? (
+          <nav className="nav-links" aria-label="Primary navigation">
+            <Link href="/#how-it-works" className="nav-link">
+              How it works
+            </Link>
+            <Link href="/#safety" className="nav-link">
+              Safety
+            </Link>
+            <Link href="/#examples" className="nav-link">
+              Examples
+            </Link>
+          </nav>
+        ) : null}
 
         <div className="nav-actions">
           {sessionCity && sessionDiet ? (
