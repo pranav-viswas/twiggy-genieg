@@ -414,7 +414,7 @@ export class AgentOrchestrator {
             if (!input.confirmedOrderConfirmationId || confirmationId !== input.confirmedOrderConfirmationId) {
               throw new DomainError(
                 "EXPLICIT_CONFIRMATION_REQUIRED",
-                "Order placement requires a separate affirmative reply to the exact preview shown for the current cart.",
+                "Order placement requires a separate checkout confirmation: an affirmative reply to the exact preview shown for the current cart.",
                 403,
               );
             }
@@ -521,7 +521,7 @@ export class AgentOrchestrator {
     const signal = options?.signal;
     yield { type: "message_start", timestamp: new Date().toISOString() };
 
-    const turnSystemInstruction = await this.buildTurnSystemInstruction(auth);
+    const turnSystemInstruction = await this.buildTurnSystemInstruction(auth, input.confirmedOrderConfirmationId);
     const sanitizedHistory = sanitizeIncomingHistory(input.history, this.maxHistoryMessages);
     const messages: ConversationMessage[] = [
       ...sanitizedHistory,
@@ -694,17 +694,24 @@ export class AgentOrchestrator {
         }
 
         try {
-          if (
-            call.name === "place_order" &&
-            !input.approvedConfirmationTokens?.[
-              String((parsed.data as { confirmationId?: unknown }).confirmationId ?? "")
-            ]
-          ) {
-            throw new DomainError(
-              "EXPLICIT_CONFIRMATION_REQUIRED",
-              "Order placement must be confirmed through the checkout confirmation action. The AI assistant cannot place an order from chat alone.",
-              403,
+          if (call.name === "place_order") {
+            const confirmationId = String(
+              (parsed.data as { confirmationId?: unknown }).confirmationId ?? "",
             );
+            if (!input.confirmedOrderConfirmationId || confirmationId !== input.confirmedOrderConfirmationId) {
+              throw new DomainError(
+                "EXPLICIT_CONFIRMATION_REQUIRED",
+                "Order placement requires a separate checkout confirmation: an affirmative reply to the exact preview shown for the current cart.",
+                403,
+              );
+            }
+            if (!input.approvedConfirmationTokens?.[confirmationId]) {
+              throw new DomainError(
+                "HIGH_VALUE_APPROVAL_REQUIRED",
+                "A separate high-value approval is still required before this order can be placed.",
+                403,
+              );
+            }
           }
 
           const data = await tool.execute(auth, parsed.data, {
