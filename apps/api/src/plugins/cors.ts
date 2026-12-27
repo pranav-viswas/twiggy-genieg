@@ -8,5 +8,13 @@ export function isCorsOriginAllowed(
   origin: string | undefined,
   configuredOrigin: string,
 ): boolean {
-  return !origin || LOCALHOST_ORIGIN_PATTERN.test(origin) || origin === configuredOrigin;
+  if (!origin || LOCALHOST_ORIGIN_PATTERN.test(origin)) return true;
+
+  // Vercel production projects can expose multiple stable aliases for the same
+  // app. Accept only exact, explicitly configured origins; never use a wildcard.
+  const allowedOrigins = configuredOrigin
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  return allowedOrigins.includes(origin);
 }
