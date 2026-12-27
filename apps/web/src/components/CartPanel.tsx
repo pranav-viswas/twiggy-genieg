@@ -27,6 +27,7 @@ export function CartPanel({
   const [cart, setCart] = useState<cartApi.CartViewDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
+  const mutationLockRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<orderApi.OrderPreviewDto | null>(null);
   const [approvalToken, setApprovalToken] = useState<string | null>(null);
@@ -101,6 +102,8 @@ export function CartPanel({
 
   const mutate = useCallback(
     async (fn: () => Promise<cartApi.CartViewDto>) => {
+      if (mutationLockRef.current) return;
+      mutationLockRef.current = true;
       setMutating(true);
       setError(null);
       setPreview(null);
@@ -115,6 +118,7 @@ export function CartPanel({
           await refresh();
         }
       } finally {
+        mutationLockRef.current = false;
         setMutating(false);
       }
     },
@@ -260,7 +264,7 @@ export function CartPanel({
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
             <button
               className="btn btn-ghost btn-sm"
-              onClick={() => void handleTrackOrder()}
+              type="button" onClick={() => void handleTrackOrder()}
               disabled={orderActionBusy}
             >
               {orderActionBusy ? "Please wait…" : "Track order"}
@@ -268,7 +272,7 @@ export function CartPanel({
             {placedOrder.status === "PLACED" || placedOrder.status === "ACCEPTED" || placedOrder.status === "PREPARING" ? (
               <button
                 className="btn btn-ghost btn-sm"
-                onClick={() => void handleCancelOrder()}
+                type="button" onClick={() => void handleCancelOrder()}
                 disabled={orderActionBusy}
               >
                 Cancel order
@@ -283,15 +287,18 @@ export function CartPanel({
       {!empty ? (
         <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {cart.items.map((item) => (
-            <li key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
-              <span>{item.name}</span>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                <button className="btn btn-ghost btn-sm" disabled={mutating} onClick={() => handleUpdateQty(item.dishId, item.quantity - 1)}>-</button>
-                <span>{item.quantity}</span>
-                <button className="btn btn-ghost btn-sm" disabled={mutating} onClick={() => handleUpdateQty(item.dishId, item.quantity + 1)}>+</button>
-                <button className="btn btn-ghost btn-sm" disabled={mutating} onClick={() => handleRemove(item.dishId)}>Remove</button>
+            <li key={item.dishId} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", alignItems: "center", gap: "0.6rem", padding: "0.35rem 0", borderBottom: "1px solid var(--border-soft)" }}>
+              <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "0.12rem" }}>
+                <strong style={{ fontSize: "0.9rem", fontWeight: 550, overflowWrap: "anywhere" }}>{item.name}</strong>
+                <span style={{ color: "var(--charcoal-500)", fontSize: "0.76rem" }}>₹{item.unitPriceRupees.toFixed(2)} each · {item.vegType === "nonveg" ? "Non-veg" : item.vegType === "egg" ? "Contains egg" : "Veg"}</span>
               </div>
-              <span>₹{(item.lineTotalPaise / 100).toFixed(2)}</span>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.15rem" }} aria-label={`Quantity controls for ${item.name}`}>
+                <button type="button" className="btn btn-ghost btn-sm cart-quantity-button" aria-label={`Decrease ${item.name} quantity`} title="Decrease quantity" disabled={mutating} onClick={() => handleUpdateQty(item.dishId, item.quantity - 1)}>−</button>
+                <span aria-live="polite" aria-atomic="true" style={{ minWidth: "1.4rem", textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{item.quantity}</span>
+                <button type="button" className="btn btn-ghost btn-sm cart-quantity-button" aria-label={`Increase ${item.name} quantity`} title="Increase quantity" disabled={mutating || item.quantity >= 50} onClick={() => handleUpdateQty(item.dishId, item.quantity + 1)}>+</button>
+                <button type="button" className="btn btn-ghost btn-sm" aria-label={`Remove ${item.name}`} disabled={mutating} onClick={() => handleRemove(item.dishId)}>Remove</button>
+              </div>
+              <strong style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>₹{(item.lineTotalPaise / 100).toFixed(2)}</strong>
             </li>
           ))}
         </ul>
@@ -305,8 +312,8 @@ export function CartPanel({
         </div>
       ) : null}
       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-        {!empty ? <button className="btn btn-ghost btn-sm" onClick={handleClear} disabled={mutating}>Clear</button> : null}
-        {!empty ? <button className="btn btn-primary btn-sm" onClick={handlePreview} disabled={mutating || !cart.withinBudget}>Preview order</button> : null}
+        {!empty ? <button className="btn btn-ghost btn-sm" type="button" onClick={handleClear} disabled={mutating}>Clear</button> : null}
+        {!empty ? <button className="btn btn-primary btn-sm" type="button" onClick={handlePreview} disabled={mutating || !cart.withinBudget}>Preview order</button> : null}
       </div>
       {preview ? (
         <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -330,7 +337,7 @@ export function CartPanel({
             <div>
               <p>High-value approval required (over ₹2,000).</p>
               {!approvalToken ? (
-                <button className="btn btn-ghost btn-sm" onClick={handleApprove}>Approve</button>
+                <button className="btn btn-ghost btn-sm" type="button" onClick={handleApprove}>Approve</button>
               ) : (
                 <span>Approved.</span>
               )}
@@ -342,7 +349,7 @@ export function CartPanel({
           </label>
           <button
             className="btn btn-primary btn-sm"
-            onClick={handlePlace}
+            type="button" onClick={handlePlace}
             disabled={placing || !confirmed || !preview.withinBudget || (preview.requiresHighValueApproval && !approvalToken)}
           >
             {placing ? "Placing…" : "Place order"}
