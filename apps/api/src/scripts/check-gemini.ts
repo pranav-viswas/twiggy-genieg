@@ -53,7 +53,7 @@ if (!apiKey || apiKey === "your_api_key_here") {
   }
 
   try {
-    console.log(`Checking Gemini streaming and tool calling with model: ${model}`);
+    console.log(`Checking Gemini tool calling with model: ${model}`);
 
     const first = await collectStream(
       [userMessage],
@@ -62,10 +62,10 @@ if (!apiKey || apiKey === "your_api_key_here") {
     );
 
     if (first.toolCalls.length !== 1 || first.toolCalls[0]?.name !== "diagnostic_echo") {
-      throw new Error("Gemini streaming did not return the expected diagnostic function call.");
+      throw new Error("Gemini did not return the expected diagnostic function call.");
     }
     if (first.toolCalls[0].args.value !== "twiggy-genie") {
-      throw new Error("Gemini streaming returned unexpected diagnostic tool arguments.");
+      throw new Error("Gemini returned unexpected diagnostic tool arguments.");
     }
 
     const toolCall = first.toolCalls[0];
@@ -91,10 +91,10 @@ if (!apiKey || apiKey === "your_api_key_here") {
     );
 
     if (second.toolCalls.length !== 0 || !second.text.includes("Twiggy Genie Gemini streaming round-trip passed")) {
-      throw new Error("Gemini streaming did not complete the second turn after receiving the function response.");
+      throw new Error("Gemini did not complete the second turn after receiving the function response.");
     }
 
-    console.log("PASS: Gemini streaming accepted a tool call, received its result, and completed the follow-up turn.");
+    console.log("PASS: Gemini accepted a tool call, received its result, and completed the follow-up turn. Tool-enabled turns use the API-key-compatible generation path; browser SSE and tool traces remain available.");
     console.log(`Model: ${model}`);
     console.log("No database or commerce endpoints were used.");
   } catch (error) {
