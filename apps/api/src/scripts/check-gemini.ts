@@ -26,13 +26,17 @@ if (!apiKey || apiKey === "your_api_key_here") {
     text: 'Call diagnostic_echo exactly once with the value "twiggy-genie". Do not answer until you have called the tool.',
   };
 
-  async function collectStream(messages: ConversationMessage[], systemInstruction: string) {
+  async function collectStream(
+    messages: ConversationMessage[],
+    systemInstruction: string,
+    toolChoice: "AUTO" | "ANY" = "AUTO",
+  ) {
     const chunks: LlmStreamChunk[] = [];
     for await (const chunk of provider.generateStream({
       systemInstruction,
       messages,
       tools: [tool],
-      toolChoice: "AUTO",
+      toolChoice,
       timeoutMs: 45_000,
     })) {
       chunks.push(chunk);
@@ -54,6 +58,7 @@ if (!apiKey || apiKey === "your_api_key_here") {
     const first = await collectStream(
       [userMessage],
       "You are running a harmless integration diagnostic. You must call diagnostic_echo exactly once with value twiggy-genie. Do not invent the tool result.",
+      "ANY",
     );
 
     if (first.toolCalls.length !== 1 || first.toolCalls[0]?.name !== "diagnostic_echo") {
