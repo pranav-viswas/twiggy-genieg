@@ -516,7 +516,7 @@ async function main() {
     // Explicit logout sends the user home; if the active SSE sees the revoked
     // token first, the auth guard may instead land directly on /login.
     await page.waitForURL((url) => url.pathname === "/" || url.pathname === "/login");
-    if (new URL(page.url()).pathname === "/") {
+    if (page.url() === `${WEB_ORIGIN}/`) {
       await page.locator(".hero-cta-row").getByRole("link", { name: "Log in" }).click();
     }
     await page.getByRole("heading", { name: "Welcome back" }).waitFor();
