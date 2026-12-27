@@ -492,7 +492,7 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
     expect(previewEvents.some(
       (event) => event.type === "message_complete" &&
         event.reply.includes(String(confirmationId)) &&
-        /\\b(?:yes|confirm)\\b/i.test(event.reply),
+        /\b(?:yes|confirm)\b/i.test(event.reply),
     )).toBe(true);
 
     const auth = await s.services.authService.verifyBearerToken(token);
