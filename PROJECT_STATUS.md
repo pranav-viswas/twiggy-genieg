@@ -1,9 +1,9 @@
 # Twiggy Genie — Project Status
 
-**Last updated:** 2026-12-26  
-**Active priority:** Complete and verify the primary natural-language food discovery → cart → checkout journey  
-**Working branch:** `backend-hardening-2026-12-25`  
-**Draft PR:** [#2 — Twiggy Genie: personal accounts, Gemini fixes & verified checkout](https://github.com/pranav-viswas/twiggy-genieg/pull/2)
+**Last updated:** 2026-12-27  
+**Active priority:** Complete live Gemini evaluation baseline and verify live Web/API/MCP deployment  
+**Working branch:** `fix/gemini-eval-timeout` (branched from `main`)  
+**PR #2:** [MERGED — Twiggy Genie: natural-language ordering, personal accounts & verified checkout](https://github.com/pranav-viswas/twiggy-genieg/pull/2) (merged `2026-12-26`)
 
 ## Latest verified CI
 
@@ -64,15 +64,13 @@ Latest pre-deployment run #51952187077:
 
 ## Remaining release gates
 
-1. **Real Gemini tool round trip:** add GEMINI_API_KEY as a GitHub repository Actions secret (never paste it into chat or commit it), then run the manual workflow “Gemini Helium evaluation (isolated PostgreSQL)” with 2 intents first. It uses GEMINI_MODEL=gemini-helium.
-2. **Real 25/40-intent evaluation:** after the 2-intent diagnostic succeeds, run 25 intents (the brief's minimum), then all 40 if quota and time permit. Review the JSON artifact, fix surfaced agent/safety failures and record genuine metrics in docs/EVAL_RESULTS.md.
-3. **Final release:** review the evaluation, verify environment configuration and run one live API/MCP/web smoke test. Only then perform the single planned Vercel release. Deployment has not been attempted as part of this branch workflow.
-
-Good-to-have items (past-order preference memory and push-style live tracking) are not represented as completed mandatory points; the required core flow, eight MCP tools, safety and evaluation are prioritized first.
+1. **Real Gemini baseline evaluation:** `GEMINI_API_KEY` is already configured as a GitHub Actions secret. Five live runs on `2026-12-27` are recorded in `docs/EVAL_RESULTS.md`; `gemini-helium` passed once in `#52110819727` but is currently returning intermittent HTTP 503 / `PROVIDER_UNAVAILABLE` and >45s latency, and `gemini-2.5-flash` returned `MODEL_UNAVAILABLE`. Branch `fix/gemini-eval-timeout` adds configurable `GEMINI_REQUEST_TIMEOUT_MS` (default `90_000` ms) and a workflow `model` input. Once upstream stabilizes (or another model is enabled on the key), run `limit: 2`, then `25` or `40`, fix surfaced failures, and update `docs/EVAL_RESULTS.md`.
+2. **Live deployment & MCP smoke test:** Confirm the public Web/API/MCP URLs (none are recorded in repository metadata yet), run a live `POST /api/eval/token` → `/mcp` smoke test in a real MCP client, and record the verified URLs in `README.md`.
 
 ## Operational boundaries
 
-- PR #2 remains draft, open and unmerged; hardening commits are on its feature branch.
-- No Vercel deployment or production release has been performed in this workstream.
-- No Neon production SQL writes, migrations, seeds or production-branch changes have been performed.
-- CI uses disposable PostgreSQL and sanitized fixtures only.
+- PR #2 (`backend-hardening-2026-12-25`) is merged into `main` (`2026-12-26`).
+- Current Phase 1/3/4 timeout, eval-workflow, and documentation updates live on branch `fix/gemini-eval-timeout` (`main` untouched).
+- No live Vercel/production URL is currently configured in GitHub repository metadata or deployments.
+- No Neon production SQL writes, migrations, seeds or production-branch changes have been performed in this workstream.
+- CI and eval workflows use disposable PostgreSQL only.

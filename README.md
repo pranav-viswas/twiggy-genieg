@@ -104,11 +104,11 @@ Discovery does not silently add food. Order placement requires preview plus expl
 
 ## Real Gemini evaluation
 
-Add the API key as a GitHub repository Actions secret named GEMINI_API_KEY (do not paste it into chat or commit it). Open GitHub → Actions → Gemini Helium evaluation (isolated PostgreSQL) → Run workflow. Start with 2 intents, then run 25 (brief minimum) or all 40.
+`GEMINI_API_KEY` is configured as a GitHub Actions repository secret. Open GitHub → Actions → Gemini Helium evaluation (isolated PostgreSQL) → Run workflow. Start with `limit: 2` (and optional `model`, default `gemini-helium`), then run `25` (brief minimum) or all `40`.
 
 The workflow downloads and verifies the original archive, creates disposable PostgreSQL, checks a real Gemini tool-call round-trip, runs the evaluator and uploads a JSON artifact. It does not use Neon production and does not deploy to Vercel.
 
-No real Gemini evaluation score is claimed yet. Genuine task checks, 40/13 pass rates, violations, tool calls, latency, token usage and estimated cost belong in docs/EVAL_RESULTS.md only after an actual run.
+Five live GitHub Actions attempts were recorded on `2026-12-27` in `docs/EVAL_RESULTS.md`. No clean completed baseline score is claimed yet because `gemini-helium` is currently returning intermittent HTTP 503 / `PROVIDER_UNAVAILABLE` and >45s latency, and `gemini-2.5-flash` is unavailable to the configured key. Genuine task checks, 40/13 pass rates, violations, tool calls, latency, token usage and estimated cost belong in `docs/EVAL_RESULTS.md` only after a completed run.
 
 ## Verification snapshot
 
@@ -116,7 +116,7 @@ Latest green pre-deployment CI: [run #51952187077](https://github.com/pranav-vis
 
 Passed: fresh PostgreSQL migrations and history check, repeatable seed, DB fixture verification, typecheck, lint, API/MCP integration tests, Chromium browser flows (mobile/desktop, normal and high-value order, account logout/login) and full workspace build. The browser test stubs only model SSE content; auth, catalog, cart, approval and order APIs use the real Fastify server and disposable PostgreSQL.
 
-The real Gemini diagnostic and 25/40-intent run remain release gates. Production deployment is intentionally held until they pass.
+Remaining release gates: a clean completed 25/40-intent Gemini evaluation run and a live smoke test against the deployed Web/API/MCP URLs (no live URL is recorded in repository metadata yet).
 
 ## Project documents
 
