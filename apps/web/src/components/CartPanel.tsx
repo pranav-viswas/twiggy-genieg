@@ -478,7 +478,7 @@ export function CartPanel({
                   type="button"
                   className="btn btn-ghost btn-sm cart-quantity-button"
                   data-testid={`cart-decrease-${item.dishId}`}
-                  aria-label={`Decrease ${item.name} option ${item.dishId} quantity`}
+                  aria-label={`Decrease ${item.name}${(duplicateNameCounts.get(item.name) ?? 0) > 1 ? ` option ${item.dishId}` : ""} quantity`}
                   title="Decrease quantity"
                   disabled={mutating}
                   onClick={() => handleQuantityStep(item.dishId, -1)}
@@ -494,13 +494,13 @@ export function CartPanel({
                   type="button"
                   className="btn btn-ghost btn-sm cart-quantity-button"
                   data-testid={`cart-increase-${item.dishId}`}
-                  aria-label={`Increase ${item.name} option ${item.dishId} quantity`}
+                  aria-label={`Increase ${item.name}${(duplicateNameCounts.get(item.name) ?? 0) > 1 ? ` option ${item.dishId}` : ""} quantity`}
                   title="Increase quantity"
                   disabled={mutating || item.quantity >= 50}
                   onClick={() => handleQuantityStep(item.dishId, 1)}
                   style={{ width: "40px", height: "40px", minWidth: "40px", padding: 0, border: "1px solid var(--border-soft)", borderRadius: "999px", background: "var(--bg-surface)", fontWeight: 700 }}
                 >+</button>
-                <button type="button" className="btn btn-ghost btn-sm" aria-label={`Remove ${item.name} option ${item.dishId}`} disabled={mutating} onClick={() => handleRemove(item.dishId)}>Remove</button>
+                <button type="button" className="btn btn-ghost btn-sm" aria-label={`Remove ${item.name}${(duplicateNameCounts.get(item.name) ?? 0) > 1 ? ` option ${item.dishId}` : ""}`} disabled={mutating} onClick={() => handleRemove(item.dishId)}>Remove</button>
               </div>
               <strong style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>₹{(item.lineTotalPaise / 100).toFixed(2)}</strong>
             </li>
