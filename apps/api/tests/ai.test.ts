@@ -1045,4 +1045,37 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect("id" in (contents[1]!.parts![0]!.functionCall ?? {})).toBe(false);
     expect("id" in (contents[2]!.parts![0]!.functionResponse ?? {})).toBe(false);
   });
+  it("injects historical order preference memory into streamed Genie turns", async () => {
+    const env = createTestEnv();
+    const created = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(created.token);
+    await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await env.orderService.previewOrder(auth);
+    await env.orderService.placeOrder(auth, {
+      confirmationId: preview.confirmationId,
+      idempotencyKey: "memory-context-test",
+    });
+
+    const provider = new MockProvider([{ text: "Your usual Idli Sambar is available.", toolCalls: [] }]);
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+    for await (const _event of orchestrator.runTurnStream(auth, {
+      userMessage: "What is my usual?",
+    })) {
+      // Consume the streamed turn.
+    }
+
+    expect(provider.calls[0]?.systemInstruction).toContain("ACCOUNT PREFERENCE MEMORY");
+    expect(provider.calls[0]?.systemInstruction).toContain("Idli Sambar");
+    expect(provider.calls[0]?.systemInstruction).toContain("never override the current request");
+  });
+
 });
