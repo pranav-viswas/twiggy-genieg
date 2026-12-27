@@ -528,11 +528,16 @@ export class AgentOrchestrator {
         }
       } catch (err) {
         if (signal?.aborted) return;
-        const code = isLlmProviderError(err) ? err.code : "PROVIDER_ERROR";
-        const message = isLlmProviderError(err)
-          ? err.message
-          : "AI provider failed to generate a response.";
-        yield { type: "error", code, message };
+        const providerError = isLlmProviderError(err) ? err : undefined;
+        const code = providerError?.code ?? "PROVIDER_ERROR";
+        const message = providerError?.message ?? "AI provider failed to generate a response.";
+        yield {
+          type: "error",
+          code,
+          message,
+          ...(providerError?.upstreamStatus ? { upstreamStatus: providerError.upstreamStatus } : {}),
+          ...(providerError?.upstreamCode ? { upstreamCode: providerError.upstreamCode } : {}),
+        };
         return;
       }
 
