@@ -31,9 +31,6 @@ export function SiteHeader({
             <Link href="/#how-it-works" className="nav-link">
               How it works
             </Link>
-            <Link href="/#safety" className="nav-link">
-              Safety
-            </Link>
             <Link href="/#examples" className="nav-link">
               Examples
             </Link>
