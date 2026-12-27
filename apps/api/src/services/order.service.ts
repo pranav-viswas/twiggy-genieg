@@ -46,6 +46,11 @@ export interface OrderPreviewDto {
   totalRupees: number;
   etaMinutes: number;
   deliveryAddress: string | null;
+  deliveryRoute: {
+    restaurant: { lat: number; lng: number };
+    delivery: { lat: number; lng: number };
+    straightLineDistanceKm: number;
+  } | null;
   withinBudget: boolean;
   requiresHighValueApproval: boolean;
   expiresAt: Date;
@@ -110,6 +115,20 @@ function computeSimulatedStatus(status: OrderStatus, createdAt: Date, now: Date)
   if (elapsedMinutes >= 2) return "ACCEPTED";
   // Normalize orders from the legacy CONFIRMED status into the required lifecycle.
   return status === "CONFIRMED" ? "PLACED" : status;
+}
+
+function calculateStraightLineDistanceKm(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number },
+): number {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const earthRadiusKm = 6_371;
+  const deltaLat = radians(to.lat - from.lat);
+  const deltaLng = radians(to.lng - from.lng);
+  const a =
+    Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(radians(from.lat)) * Math.cos(radians(to.lat)) * Math.sin(deltaLng / 2) ** 2;
+  return Number((earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
 }
 
 function safeTimingEqualHex(a: string, b: string): boolean {
@@ -330,6 +349,16 @@ export class OrderService {
         totalRupees: paiseToRupees(pricing.totalPaise),
         etaMinutes: eta.totalEtaMinutes,
         deliveryAddress: auth.profile.address ?? null,
+        deliveryRoute: userCoords
+          ? {
+              restaurant: { lat: cart.restaurant.lat, lng: cart.restaurant.lng },
+              delivery: userCoords,
+              straightLineDistanceKm: calculateStraightLineDistanceKm(
+                { lat: cart.restaurant.lat, lng: cart.restaurant.lng },
+                userCoords,
+              ),
+            }
+          : null,
         withinBudget,
         requiresHighValueApproval: pricing.requiresHighValueApproval,
         expiresAt,
