@@ -75,6 +75,13 @@ GitHub Actions run [#22](https://github.com/pranav-viswas/twiggy-genieg/actions/
 
 The API now allows up to **45 seconds per model turn** and limits one request to **five model iterations**, keeping the theoretical model-wait ceiling at 225 seconds before database/tool time. The isolated evaluator's HTTP timeout is 270 seconds. Vercel API project configuration currently reports Fluid Compute enabled with a 300-second function timeout. A fresh two-intent smoke run must pass before the 25- or 40-intent workload is started.
 
+### 27 December 2026 — timeout-budget smoke run #30
+
+GitHub Actions run [#30](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52067019854) stopped at the Gemini streaming preflight with a real quota/rate-limit response. The evaluator did **not** start, so 0 intents were evaluated and no task/safety score was produced. This run is not an agent-quality failure; it is a current Gemini project quota blocker. Do not try to bypass this with another API key from the same Google Cloud project. Resume with a fresh 2-intent smoke after the project's quota reset or an approved quota/tier change.
+
+Backend CI run [#379](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52067019846) passed on the same commit, including typecheck, lint, repeatable PostgreSQL seed, API/MCP tests, browser smoke, and full workspace build. The latest code change sets a 45-second per-model-turn deadline, caps a request at five model turns, and gives the evaluator 270 seconds. Vercel project configuration shows Fluid Compute enabled with a 300-second function limit.
+
+
 
 
 
