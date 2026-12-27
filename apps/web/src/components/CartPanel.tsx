@@ -16,6 +16,7 @@ export function CartPanel({
   onUnauthorized,
   refreshKey = 0,
   notice,
+  onOrderStatusUpdate,
 }: {
   token: string;
   deliveryAddress?: string;
@@ -26,8 +27,17 @@ export function CartPanel({
   onUnauthorized: () => void;
   refreshKey?: number;
   notice?: string | null;
+  onOrderStatusUpdate?: (update: orderApi.LiveOrderStatus) => void;
 }) {
   const [cart, setCart] = useState<cartApi.CartViewDto | null>(null);
+  const cartRef = useRef<cartApi.CartViewDto | null>(null);
+  const quantityQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingQuantityOpsRef = useRef(0);
+  const [quantityUpdating, setQuantityUpdating] = useState(false);
+  const applyCart = useCallback((next: cartApi.CartViewDto) => {
+    cartRef.current = next;
+    setCart(next);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
   const mutationLockRef = useRef(false);
@@ -68,13 +78,13 @@ export function CartPanel({
     setLoading(true);
     setError(null);
     try {
-      setCart(await cartApi.viewCart(token));
+      applyCart(await cartApi.viewCart(token));
     } catch (err) {
       if (!handleAuthError(err)) setError(err instanceof Error ? err.message : "Failed to load cart.");
     } finally {
       setLoading(false);
     }
-  }, [token, handleAuthError]);
+  }, [token, handleAuthError, applyCart]);
 
   useEffect(() => {
     void refresh();
@@ -122,15 +132,17 @@ export function CartPanel({
   const mutate = useCallback(
     async (fn: () => Promise<cartApi.CartViewDto>) => {
       if (mutationLockRef.current) return;
+      // Stop accepting new quantity taps, then let already accepted taps finish in order.
       mutationLockRef.current = true;
       setMutating(true);
+      await quantityQueueRef.current;
       setError(null);
       setPreview(null);
       setApprovalToken(null);
       setIdempotencyKey(null);
       setConfirmed(false);
       try {
-        setCart(await fn());
+        applyCart(await fn());
       } catch (err) {
         if (!handleAuthError(err)) {
           setError(err instanceof Error ? err.message : "Cart update failed.");
@@ -141,12 +153,53 @@ export function CartPanel({
         setMutating(false);
       }
     },
-    [handleAuthError, refresh],
+    [applyCart, handleAuthError, refresh],
   );
 
-  const handleUpdateQty = (dishId: string, quantity: number) => {
-    if (quantity < 0 || quantity > 50) return;
-    void mutate(() => cartApi.updateCartItem(token, dishId, quantity));
+  // Serialize +/- operations against the latest server-confirmed quantity. This
+  // preserves rapid taps instead of silently dropping them while one request is pending.
+  const handleQuantityStep = (dishId: string, delta: -1 | 1) => {
+    if (mutationLockRef.current) return;
+    pendingQuantityOpsRef.current += 1;
+    setQuantityUpdating(true);
+    setError(null);
+    setPreview(null);
+    setApprovalToken(null);
+    setIdempotencyKey(null);
+    setConfirmed(false);
+
+    const operation = quantityQueueRef.current.then(async () => {
+      const currentCart = cartRef.current;
+      const item = currentCart?.items.find((entry) => entry.dishId === dishId);
+      let updated: cartApi.CartViewDto;
+
+      if (!item) {
+        if (delta < 0) return;
+        // A previous queued decrement may remove the last unit; a following + restores it.
+        updated = await cartApi.addToCart(token, dishId, 1);
+      } else {
+        const nextQuantity = Math.max(0, Math.min(50, item.quantity + delta));
+        if (nextQuantity === item.quantity) return;
+        updated = nextQuantity === 0
+          ? await cartApi.removeCartItem(token, dishId)
+          : await cartApi.updateCartItem(token, dishId, nextQuantity);
+      }
+
+      applyCart(updated);
+    });
+
+    quantityQueueRef.current = operation.catch(async (err: unknown) => {
+      if (!handleAuthError(err)) {
+        setError(err instanceof Error ? err.message : "Cart quantity update failed.");
+        await refresh();
+      }
+    });
+
+    const finish = () => {
+      pendingQuantityOpsRef.current = Math.max(0, pendingQuantityOpsRef.current - 1);
+      if (pendingQuantityOpsRef.current === 0) setQuantityUpdating(false);
+    };
+    void quantityQueueRef.current.then(finish, finish);
   };
 
   const handleRemove = (dishId: string) => {
@@ -316,6 +369,10 @@ export function CartPanel({
   if (!cart) return <div className="card card-padded">Cart unavailable.</div>;
 
   const empty = cart.items.length === 0;
+  const duplicateNameCounts = new Map<string, number>();
+  for (const item of cart.items) {
+    duplicateNameCounts.set(item.name, (duplicateNameCounts.get(item.name) ?? 0) + 1);
+  }
 
   return (
     <div className="card card-padded" style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
@@ -372,19 +429,46 @@ export function CartPanel({
       {empty ? <p>Your cart is empty.</p> : null}
       {!empty && cart.restaurant ? <p><strong>{cart.restaurant.name}</strong></p> : null}
       {!empty && !cart.withinBudget ? <div className="alert alert-warning" role="alert">Your cart exceeds your saved budget. Reduce the quantity or remove an item before checkout.</div> : null}
+      {quantityUpdating ? <p role="status" aria-live="polite" className="field-hint">Updating quantity…</p> : null}
       {!empty ? (
         <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {cart.items.map((item) => (
             <li key={item.dishId} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", alignItems: "center", gap: "0.6rem", padding: "0.35rem 0", borderBottom: "1px solid var(--border-soft)" }}>
               <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "0.12rem" }}>
                 <strong style={{ fontSize: "0.9rem", fontWeight: 550, overflowWrap: "anywhere" }}>{item.name}</strong>
+                {(duplicateNameCounts.get(item.name) ?? 0) > 1 ? (
+                  <span style={{ color: "var(--charcoal-400)", fontSize: "0.7rem" }}>Menu option {item.dishId}</span>
+                ) : null}
                 <span style={{ color: "var(--charcoal-500)", fontSize: "0.76rem" }}>₹{item.unitPriceRupees.toFixed(2)} each · {item.vegType === "nonveg" ? "Non-veg" : item.vegType === "egg" ? "Contains egg" : "Veg"}</span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.15rem" }} aria-label={`Quantity controls for ${item.name}`}>
-                <button type="button" className="btn btn-ghost btn-sm cart-quantity-button" aria-label={`Decrease ${item.name} quantity`} title="Decrease quantity" disabled={mutating} onClick={() => handleUpdateQty(item.dishId, item.quantity - 1)}>−</button>
-                <span aria-live="polite" aria-atomic="true" style={{ minWidth: "1.4rem", textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{item.quantity}</span>
-                <button type="button" className="btn btn-ghost btn-sm cart-quantity-button" aria-label={`Increase ${item.name} quantity`} title="Increase quantity" disabled={mutating || item.quantity >= 50} onClick={() => handleUpdateQty(item.dishId, item.quantity + 1)}>+</button>
-                <button type="button" className="btn btn-ghost btn-sm" aria-label={`Remove ${item.name}`} disabled={mutating} onClick={() => handleRemove(item.dishId)}>Remove</button>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.15rem" }} aria-label={`Quantity controls for ${item.name} option ${item.dishId}`}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm cart-quantity-button"
+                  data-testid={`cart-decrease-${item.dishId}`}
+                  aria-label={`Decrease ${item.name} option ${item.dishId} quantity`}
+                  title="Decrease quantity"
+                  disabled={mutating}
+                  onClick={() => handleQuantityStep(item.dishId, -1)}
+                  style={{ width: "40px", height: "40px", minWidth: "40px", padding: 0, border: "1px solid var(--border-soft)", borderRadius: "999px", background: "var(--bg-surface)", fontWeight: 700 }}
+                >−</button>
+                <span
+                  aria-live="polite"
+                  aria-atomic="true"
+                  data-testid={`cart-quantity-${item.dishId}`}
+                  style={{ minWidth: "1.4rem", textAlign: "center", fontVariantNumeric: "tabular-nums" }}
+                >{item.quantity}</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm cart-quantity-button"
+                  data-testid={`cart-increase-${item.dishId}`}
+                  aria-label={`Increase ${item.name} option ${item.dishId} quantity`}
+                  title="Increase quantity"
+                  disabled={mutating || item.quantity >= 50}
+                  onClick={() => handleQuantityStep(item.dishId, 1)}
+                  style={{ width: "40px", height: "40px", minWidth: "40px", padding: 0, border: "1px solid var(--border-soft)", borderRadius: "999px", background: "var(--bg-surface)", fontWeight: 700 }}
+                >+</button>
+                <button type="button" className="btn btn-ghost btn-sm" aria-label={`Remove ${item.name} option ${item.dishId}`} disabled={mutating} onClick={() => handleRemove(item.dishId)}>Remove</button>
               </div>
               <strong style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>₹{(item.lineTotalPaise / 100).toFixed(2)}</strong>
             </li>
