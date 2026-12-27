@@ -191,8 +191,10 @@ async function main() {
     if (msg.type() === "error") browserConsole.push(msg.text());
   });
   const orderApiResponses = [];
+  const cartApiResponses = [];
   page.on("response", async (response) => {
-    if (response.url().includes("/api/orders/")) {
+    const requestUrl = response.url();
+    if (requestUrl.includes("/api/orders/")) {
       let body = "";
       try {
         body = (await response.text()).slice(0, 1_200);
@@ -200,7 +202,22 @@ async function main() {
         body = "[response body unavailable]";
       }
       orderApiResponses.push({
-        url: response.url().replace(API_ORIGIN, ""),
+        method: response.request().method(),
+        url: requestUrl.replace(API_ORIGIN, ""),
+        status: response.status(),
+        body,
+      });
+    }
+    if (requestUrl.includes("/api/cart")) {
+      let body = "";
+      try {
+        body = (await response.text()).slice(0, 1_200);
+      } catch {
+        body = "[response body unavailable]";
+      }
+      cartApiResponses.push({
+        method: response.request().method(),
+        url: requestUrl.replace(API_ORIGIN, ""),
         status: response.status(),
         body,
       });
@@ -346,16 +363,64 @@ async function main() {
     const cartLine = cart.locator("li").filter({ hasText: "CI Spicy Paneer Wrap" });
     const increaseQuantity = cartLine.getByRole("button", { name: /Increase CI Spicy Paneer Wrap quantity/ });
     const decreaseQuantity = cartLine.getByRole("button", { name: /Decrease CI Spicy Paneer Wrap quantity/ });
-    // Verify each visible tap changes the persisted quantity and payable total.
+    // Dispatch two separate rapid clicks without waiting for network completion.
+    // Both operations must be queued and persisted; neither tap should be silently dropped.
     await increaseQuantity.click();
-    await cart.getByText("Total: ₹510.00").waitFor();
     await increaseQuantity.click();
     await cart.getByText("Total: ₹750.00").waitFor();
+    await cartLine.locator('[data-testid^="cart-quantity-"]').getByText("3", { exact: true }).waitFor();
     await decreaseQuantity.click();
-    await cart.getByText("Total: ₹510.00").waitFor();
     await decreaseQuantity.click();
     await cart.getByText("Total: ₹270.00").waitFor();
-    log("Cart +/− quantity controls passed four independent browser interactions.");
+    await cartLine.locator('[data-testid^="cart-quantity-"]').getByText("1", { exact: true }).waitFor();
+
+    // The final minus tap (1 -> 0) is also a remove operation and must work.
+    const quantityTestId = await cartLine.locator('[data-testid^="cart-quantity-"]').getAttribute("data-testid");
+    assert.ok(quantityTestId?.startsWith("cart-quantity-"), "Cart row must expose its dish ID.");
+    const removedDishId = quantityTestId.slice("cart-quantity-".length);
+    const decreaseToZero = cartLine.getByRole("button", { name: /Decrease CI Spicy Paneer Wrap quantity/ });
+    await decreaseToZero.click();
+    try {
+      await cartLine.waitFor({ state: "detached", timeout: 10_000 });
+    } catch {
+      throw new Error(
+        `Minus at quantity one did not remove the line. Cart: ${await cart.innerText()}. Cart API responses: ${JSON.stringify(cartApiResponses)}`,
+      );
+    }
+    const zeroQuantityResponse = cartApiResponses.findLast((entry) =>
+      entry.method === "PATCH" &&
+      entry.url === `/api/cart/items/${encodeURIComponent(removedDishId)}` &&
+      entry.status === 200 &&
+      !JSON.parse(entry.body).items.some((item) => item.dishId === removedDishId),
+    );
+    assert.ok(zeroQuantityResponse, "Decrementing one to zero must remove the item through PATCH.");
+
+    // Restore the fixture, then separately exercise the explicit Remove button.
+    const safeDish = page.locator(".dish-row").filter({ hasText: "CI Spicy Paneer Wrap" });
+    await safeDish.getByRole("button", { name: "Add to cart" }).click();
+    await page.getByRole("status").filter({
+      hasText: "CI Spicy Paneer Wrap added to your cart.",
+    }).waitFor();
+    const restoredCartLine = cart.locator("li").filter({ hasText: "CI Spicy Paneer Wrap" });
+    await restoredCartLine.waitFor();
+    await restoredCartLine.locator('[data-testid^="cart-quantity-"]').getByText("1", { exact: true }).waitFor();
+    await restoredCartLine.getByRole("button", { name: /Remove CI Spicy Paneer Wrap/ }).click();
+    await restoredCartLine.waitFor({ state: "detached", timeout: 10_000 });
+    const explicitRemoveResponse = cartApiResponses.findLast((entry) =>
+      entry.method === "PATCH" &&
+      entry.url === `/api/cart/items/${encodeURIComponent(removedDishId)}` &&
+      entry.status === 200 &&
+      !JSON.parse(entry.body).items.some((item) => item.dishId === removedDishId),
+    );
+    assert.ok(explicitRemoveResponse, "Remove button must remove the item through PATCH quantity zero.");
+
+    // Re-add once more so the full checkout flow can continue.
+    await safeDish.getByRole("button", { name: "Add to cart" }).click();
+    await page.getByRole("status").filter({
+      hasText: "CI Spicy Paneer Wrap added to your cart.",
+    }).waitFor();
+    await cart.getByText("Total: ₹270.00").waitFor();
+    log("Rapid +/- taps, decrement-to-zero, and Remove all passed the browser cart regression.");
 
     // Save a user-approved geolocation pin and assert the route diagram is shown.
     await page.context().grantPermissions(["geolocation"], { origin: WEB_ORIGIN });
@@ -363,11 +428,19 @@ async function main() {
     await cart.getByRole("button", { name: "Use my current location for delivery map" }).click();
     const routeMap = cart.getByRole("region", { name: "Delivery route preview" });
     await routeMap.getByText(/km straight-line estimate/).waitFor();
-    const directionsLink = routeMap.getByRole("link", { name: "Open driving directions" });
-    const directionsHref = await directionsLink.getAttribute("href");
-    assert.match(directionsHref ?? "", /google\.com\/maps\/dir/);
-    assert.match(directionsHref ?? "", /travelmode=driving/);
-    log("Delivery map and Google Maps driving-directions link passed with the user's browser-approved delivery pin.");
+    const liveDirections = routeMap.getByRole("link", {
+      name: /Open driving directions from .* in Google Maps/,
+    });
+    await liveDirections.waitFor();
+    const directionsHref = await liveDirections.getAttribute("href");
+    assert.ok(
+      directionsHref?.startsWith(
+        "https://www.google.com/maps/dir/?api=1&origin=12.9716,77.5946&destination=12.9352,77.6245&travelmode=driving",
+      ),
+      `Live directions must route from the fixture restaurant to the approved delivery pin. Actual URL: ${directionsHref}`,
+    );
+    assert.equal(await liveDirections.getAttribute("target"), "_blank");
+    log("Delivery map preview and live Google Maps directions passed with the user's browser-approved delivery pin.");
 
     await composer.fill("Show me the full order preview for my cart.");
     await page.getByRole("button", { name: "Send message" }).click();
@@ -391,6 +464,7 @@ async function main() {
     await cart.locator('input[type="checkbox"]').check();
     await cart.getByRole("button", { name: "Place order" }).click();
     await cart.getByText(/Order placed: .* \(PLACED\)/).waitFor();
+    // Order status updates are chat messages, not cart-panel content.
     await page.getByText(/Live order update · Placed/).waitFor({ timeout: 12_000 });
     await cart.getByText("Delivering to: 12 CI Test Street, Bengaluru").waitFor();
     await cart.getByText("Your cart is empty.").waitFor();
@@ -439,7 +513,12 @@ async function main() {
 
     // Confirm that logging out revokes the bearer token and an existing person can log back in.
     await page.getByRole("button", { name: "Log out" }).click();
-    await page.waitForURL(WEB_ORIGIN + "/login");
+    // Explicit logout sends the user home; if the active SSE sees the revoked
+    // token first, the auth guard may instead land directly on /login.
+    await page.waitForURL((url) => url.pathname === "/" || url.pathname === "/login");
+    if (page.url() === `${WEB_ORIGIN}/`) {
+      await page.locator(".hero-cta-row").getByRole("link", { name: "Log in" }).click();
+    }
     await page.getByRole("heading", { name: "Welcome back" }).waitFor();
     await page.getByLabel("Email address").fill("browser-smoke@twiggy.test");
     await page.getByLabel("Password").fill("CI-browser-smoke-password-123");

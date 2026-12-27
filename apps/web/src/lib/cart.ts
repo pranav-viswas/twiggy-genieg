@@ -76,7 +76,10 @@ export async function updateCartItem(token: string, dishId: string, quantity: nu
 }
 
 export async function removeCartItem(token: string, dishId: string): Promise<CartViewDto> {
-  return request<CartViewDto>(`/api/cart/items/${encodeURIComponent(dishId)}`, token, { method: "DELETE" });
+  // CartService.updateItemQuantity explicitly treats zero as item removal.
+  // Use the same PATCH contract as quantity controls; DELETE item requests
+  // have returned validation errors in the deployed API path.
+  return updateCartItem(token, dishId, 0);
 }
 
 export async function clearCart(token: string): Promise<CartViewDto> {

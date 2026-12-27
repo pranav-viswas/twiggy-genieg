@@ -583,6 +583,15 @@ describe("Phase 2A Core Domain Services", () => {
     ]);
     expect(memory.recentOrders).toHaveLength(2);
     expect(memory.recentOrders.every((order) => order.restaurant === "Chaat Hub 1")).toBe(true);
+    expect(memory.restaurantUsuals).toEqual([
+      expect.objectContaining({
+        restaurant: "Chaat Hub 1",
+        orders: 2,
+        items: [
+          expect.objectContaining({ name: "Idli Sambar", orders: 2, quantity: 2 }),
+        ],
+      }),
+    ]);
 
     const secondUser = await f.authService.createEvalUserAndToken({
       diet: "veg",
