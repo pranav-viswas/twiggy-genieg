@@ -231,9 +231,11 @@ export class AgentOrchestrator {
     this.cartService = options.cartService;
     this.orderService = options.orderService;
     this.systemInstruction = options.systemInstruction ?? TWIGGY_SYSTEM_INSTRUCTION;
-    this.maxIterations = options.maxIterations ?? 6;
+    // Five model turns at 45 seconds each stay within the 300-second Vercel
+    // Fluid Compute function ceiling while allowing slower Gemini Helium responses.
+    this.maxIterations = options.maxIterations ?? 5;
     this.maxHistoryMessages = options.maxHistoryMessages ?? 20;
-    this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
+    this.requestTimeoutMs = options.requestTimeoutMs ?? 45_000;
     this.registry = buildToolRegistry();
   }
 
