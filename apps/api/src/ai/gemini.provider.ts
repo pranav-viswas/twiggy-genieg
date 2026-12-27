@@ -224,11 +224,21 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
     lower.includes("rate limit") ||
     lower.includes("resource_exhausted")
   ) {
+    const upstreamCode =
+      typeof errorRecord.code === "string" && /^[A-Z0-9_]{1,64}$/i.test(errorRecord.code)
+        ? errorRecord.code.toUpperCase()
+        : errorCode.includes("resource_exhausted")
+          ? "RESOURCE_EXHAUSTED"
+          : undefined;
     return new LlmProviderError(
       "RATE_LIMITED",
       "Gemini rate limit or quota was reached. Check the Google AI Studio quota and retry later.",
       providerName,
       true,
+      {
+        ...(httpStatus ? { upstreamStatus: httpStatus } : {}),
+        ...(upstreamCode ? { upstreamCode } : {}),
+      },
     );
   }
   if (
