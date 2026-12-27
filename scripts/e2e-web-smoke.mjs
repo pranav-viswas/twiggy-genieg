@@ -418,7 +418,9 @@ async function main() {
     await cart.getByRole("button", { name: "Use my current location for delivery map" }).click();
     const routeMap = cart.getByRole("region", { name: "Delivery route preview" });
     await routeMap.getByText(/km straight-line estimate/).waitFor();
-    const liveDirections = routeMap.getByRole("link", { name: "Open live directions" });
+    const liveDirections = routeMap.getByRole("link", {
+      name: /Open driving directions from .* in Google Maps/,
+    });
     await liveDirections.waitFor();
     const directionsHref = await liveDirections.getAttribute("href");
     assert.ok(
