@@ -234,6 +234,9 @@ export function createInMemoryDb(seed?: {
         .filter((e) => e.orderId === order.id)
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
     }
+    if (include?.restaurant) {
+      result.restaurant = restaurants.get(order.restaurantId) ?? null;
+    }
     return result;
   };
 
@@ -485,6 +488,25 @@ export function createInMemoryDb(seed?: {
       },
     },
     order: {
+      async findMany(args: {
+        where?: { userId?: string; status?: { not?: OrderRow["status"] } };
+        include?: Record<string, unknown>;
+        orderBy?: { createdAt?: "asc" | "desc" };
+        take?: number;
+      }) {
+        let found = [...orders.values()].filter((order) => {
+          if (args.where?.userId && order.userId !== args.where.userId) return false;
+          if (args.where?.status?.not && order.status === args.where.status.not) return false;
+          return true;
+        });
+        if (args.orderBy?.createdAt === "desc") {
+          found = found.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        } else if (args.orderBy?.createdAt === "asc") {
+          found = found.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+        }
+        if (typeof args.take === "number") found = found.slice(0, args.take);
+        return found.map((order) => attachOrder(order, args.include));
+      },
       async findUnique(args: {
         where: { userId_idempotencyKey: { userId: string; idempotencyKey: string } };
         include?: Record<string, unknown>;
