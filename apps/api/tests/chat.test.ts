@@ -446,7 +446,7 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
   });
 
 
-  it("handles 25 concurrent authenticated chat streams without mixing user turns", async () => {
+  it("handles 50 concurrent authenticated chat streams without mixing user turns", async () => {
     class ConcurrentMockProvider implements LlmProvider {
       public readonly name = "concurrent-mock";
 
@@ -468,7 +468,7 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
 
     const provider = new ConcurrentMockProvider();
     const s = createChatServer(provider);
-    const requests = Array.from({ length: 25 }, async (_, index) => {
+    const requests = Array.from({ length: 50 }, async (_, index) => {
       const token = await getToken(s);
       const userText = `concurrent-user-${index}`;
       const response = await s.app.inject({
