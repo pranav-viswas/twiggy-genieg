@@ -444,4 +444,52 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
     }
   });
 
+
+  it("handles 25 concurrent authenticated chat streams without mixing user turns", async () => {
+    class ConcurrentMockProvider implements LlmProvider {
+      public readonly name = "concurrent-mock";
+
+      async generate(_input: LlmGenerateInput): Promise<LlmGenerateOutput> {
+        throw new Error("Unexpected non-streaming call");
+      }
+
+      async *generateStream(input: LlmGenerateInput): AsyncIterable<LlmStreamChunk> {
+        let userText = "missing-user-message";
+        for (const message of input.messages) {
+          if (message.role === "user") userText = message.text;
+        }
+        // Keep requests overlapped so the test exercises interleaved SSE sessions.
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        yield { type: "text_delta", delta: `reply:${userText}` };
+        yield { type: "done", finishReason: "STOP" };
+      }
+    }
+
+    const provider = new ConcurrentMockProvider();
+    const s = createChatServer(provider);
+    const requests = Array.from({ length: 25 }, async (_, index) => {
+      const token = await getToken(s);
+      const userText = `concurrent-user-${index}`;
+      const response = await s.app.inject({
+        method: "POST",
+        url: "/api/chat",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { messages: [{ role: "user", content: userText }] },
+      });
+      return { index, userText, response };
+    });
+
+    const results = await Promise.all(requests);
+    expect(results.every(({ response }) => response.statusCode === 200)).toBe(true);
+
+    for (const { userText, response } of results) {
+      const events = parseSseEvents(response.body);
+      const completion = events.find((event) => event.type === "message_complete");
+      expect(completion?.type).toBe("message_complete");
+      if (completion?.type === "message_complete") {
+        expect(completion.reply).toBe(`reply:${userText}`);
+      }
+    }
+  });
+
 });
