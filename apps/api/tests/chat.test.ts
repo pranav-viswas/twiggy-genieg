@@ -406,6 +406,118 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
       expect(errEvent.code).toBe("RATE_LIMITED");
     }
   });
+  it("shows a preview, records it server-side, and accepts a separate yes for that exact cart", async () => {
+    class ChatCheckoutProvider implements LlmProvider {
+      public readonly name = "chat-checkout-test";
+      async generate(_input: LlmGenerateInput): Promise<LlmGenerateOutput> {
+        throw new Error("Unexpected non-streaming call");
+      }
+
+      async *generateStream(input: LlmGenerateInput): AsyncIterable<LlmStreamChunk> {
+        const trustedConfirmation = input.systemInstruction.match(
+          /WEB ORDER CONFIRMATION:[\\s\\S]*?confirmationId "([^"]+)"/,
+        )?.[1];
+        if (trustedConfirmation) {
+          const alreadyPlaced = input.messages.some(
+            (message) => message.role === "tool" && message.toolName === "place_order" && !message.isError,
+          );
+          if (alreadyPlaced) {
+            yield { type: "text_delta", delta: "Your order has been placed." };
+          } else {
+            yield {
+              type: "tool_call",
+              toolCall: {
+                id: "place-after-chat-yes",
+                name: "place_order",
+                args: {
+                  confirmationId: trustedConfirmation,
+                  idempotencyKey: "chat-yes-integration",
+                },
+              },
+            };
+          }
+          yield { type: "done", finishReason: "STOP" };
+          return;
+        }
+
+        const priorPreview = [...input.messages].reverse().find(
+          (message) => message.role === "tool" && message.toolName === "preview_order",
+        );
+        if (priorPreview && priorPreview.role === "tool" && !priorPreview.isError) {
+          const confirmationId = (priorPreview.result as { confirmationId?: string }).confirmationId;
+          yield {
+            type: "text_delta",
+            delta: `Your cart preview is ready. Preview reference: ${confirmationId}. Reply yes to confirm.`,
+          };
+        } else {
+          yield {
+            type: "tool_call",
+            toolCall: {
+              id: "preview-before-chat-yes",
+              name: "preview_order",
+              args: {},
+            },
+          };
+        }
+        yield { type: "done", finishReason: "STOP" };
+      }
+    }
+
+    const s = createChatServer(new ChatCheckoutProvider());
+    const token = await getToken(s);
+    const headers = { authorization: `Bearer ${token}` };
+    const add = await s.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers,
+      payload: { dishId: "D0001", quantity: 1 },
+    });
+    expect(add.statusCode).toBe(200);
+
+    const previewResponse = await s.app.inject({
+      method: "POST",
+      url: "/api/chat",
+      headers,
+      payload: { messages: [{ role: "user", content: "Order one idli sambar." }] },
+    });
+    expect(previewResponse.statusCode).toBe(200);
+    const previewEvents = parseSseEvents(previewResponse.body);
+    const previewToolResult = previewEvents.find(
+      (event) => event.type === "tool_result" && event.toolName === "preview_order",
+    );
+    expect(previewToolResult?.type).toBe("tool_result");
+    if (previewToolResult?.type !== "tool_result") throw new Error("Expected preview_order result.");
+    const confirmationId = previewToolResult.summary.confirmationId;
+    expect(typeof confirmationId).toBe("string");
+    expect(previewEvents.some(
+      (event) => event.type === "message_complete" &&
+        event.reply.includes(String(confirmationId)) &&
+        /\\b(?:yes|confirm)\\b/i.test(event.reply),
+    )).toBe(true);
+
+    const auth = await s.services.authService.verifyBearerToken(token);
+    expect(await s.services.orderService.getLatestPendingConfirmationId(auth)).toBe(confirmationId);
+
+    const yesResponse = await s.app.inject({
+      method: "POST",
+      url: "/api/chat",
+      headers,
+      payload: {
+        messages: [
+          { role: "assistant", content: `Your cart preview is ready. Preview reference: ${confirmationId}. Reply yes to confirm.` },
+          { role: "user", content: "yes" },
+        ],
+      },
+    });
+    expect(yesResponse.statusCode).toBe(200);
+    const yesEvents = parseSseEvents(yesResponse.body);
+    const placed = yesEvents.find(
+      (event) => event.type === "tool_result" && event.toolName === "place_order",
+    );
+    expect(placed?.type).toBe("tool_result");
+    expect(s.stores.orders.size).toBe(1);
+  });
+
   it("never lets the AI place an order without a trusted checkout confirmation", async () => {
     const provider = new StreamingMockProvider([
       [
