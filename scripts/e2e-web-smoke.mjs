@@ -191,8 +191,10 @@ async function main() {
     if (msg.type() === "error") browserConsole.push(msg.text());
   });
   const orderApiResponses = [];
+  const cartApiResponses = [];
   page.on("response", async (response) => {
-    if (response.url().includes("/api/orders/")) {
+    const requestUrl = response.url();
+    if (requestUrl.includes("/api/orders/")) {
       let body = "";
       try {
         body = (await response.text()).slice(0, 1_200);
@@ -200,7 +202,22 @@ async function main() {
         body = "[response body unavailable]";
       }
       orderApiResponses.push({
-        url: response.url().replace(API_ORIGIN, ""),
+        method: response.request().method(),
+        url: requestUrl.replace(API_ORIGIN, ""),
+        status: response.status(),
+        body,
+      });
+    }
+    if (requestUrl.includes("/api/cart")) {
+      let body = "";
+      try {
+        body = (await response.text()).slice(0, 1_200);
+      } catch {
+        body = "[response body unavailable]";
+      }
+      cartApiResponses.push({
+        method: response.request().method(),
+        url: requestUrl.replace(API_ORIGIN, ""),
         status: response.status(),
         body,
       });
@@ -364,7 +381,7 @@ async function main() {
       await cartLine.waitFor({ state: "detached", timeout: 10_000 });
     } catch {
       throw new Error(
-        `Remove did not remove the selected cart line. Cart: ${await cart.innerText()}`,
+        `Remove did not remove the selected cart line. Cart: ${await cart.innerText()}. Cart API responses: ${JSON.stringify(cartApiResponses)}`,
       );
     }
 
