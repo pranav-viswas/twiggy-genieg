@@ -524,4 +524,67 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     });
     expect(tampered.statusCode).toBe(409);
   });
+  it("merges duplicate adds and updates cart quantities through +, − and remove endpoints", async () => {
+    const s = createTestServer();
+    const token = (
+      await s.app.inject({
+        method: "POST",
+        url: "/api/eval/token",
+        payload: { diet: "veg", allergens: [], city: "Bengaluru" },
+      })
+    ).json<{ token: string }>().token;
+    const headers = { authorization: `Bearer ${token}` };
+
+    const first = await s.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers,
+      payload: { dishId: "D0001", quantity: 1 },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json<{ items: Array<{ dishId: string; quantity: number }> }>().items).toEqual([
+      expect.objectContaining({ dishId: "D0001", quantity: 1 }),
+    ]);
+
+    const secondAdd = await s.app.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers,
+      payload: { dishId: "D0001", quantity: 1 },
+    });
+    expect(secondAdd.json<{ items: Array<{ dishId: string; quantity: number }> }>().items).toEqual([
+      expect.objectContaining({ dishId: "D0001", quantity: 2 }),
+    ]);
+
+    const increased = await s.app.inject({
+      method: "PATCH",
+      url: "/api/cart/items/D0001",
+      headers,
+      payload: { quantity: 3 },
+    });
+    expect(increased.statusCode).toBe(200);
+    expect(increased.json<{ items: Array<{ quantity: number; lineTotalPaise: number }> }>().items).toEqual([
+      expect.objectContaining({ quantity: 3, lineTotalPaise: 60_000 }),
+    ]);
+
+    const decreased = await s.app.inject({
+      method: "PATCH",
+      url: "/api/cart/items/D0001",
+      headers,
+      payload: { quantity: 1 },
+    });
+    expect(decreased.json<{ items: Array<{ quantity: number }> }>().items).toEqual([
+      expect.objectContaining({ quantity: 1 }),
+    ]);
+
+    const removed = await s.app.inject({
+      method: "PATCH",
+      url: "/api/cart/items/D0001",
+      headers,
+      payload: { quantity: 0 },
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(removed.json<{ items: unknown[] }>().items).toHaveLength(0);
+  });
+
 });
