@@ -356,7 +356,18 @@ async function main() {
     await decreaseQuantity.click();
     await cart.getByText("Total: ₹270.00").waitFor();
     await cartLine.locator('[data-testid^="cart-quantity-"]').getByText("1", { exact: true }).waitFor();
-    log("Rapid double-tap cart quantity controls passed the browser regression.");
+
+    // Removing the last line must update both the rendered cart and server state.
+    await cartLine.getByRole("button", { name: /Remove CI Spicy Paneer Wrap/ }).click();
+    await cart.getByText("Your cart is empty.").waitFor();
+
+    // Re-add the fixture dish so the remaining checkout flow can continue.
+    await restaurantCard.getByRole("button", { name: "Add to cart" }).click();
+    await page.getByRole("status").filter({
+      hasText: "CI Spicy Paneer Wrap added to your cart.",
+    }).waitFor();
+    await cart.getByText("Total: ₹270.00").waitFor();
+    log("Rapid +/- taps and Remove all passed the browser cart regression.");
 
     // Save a user-approved geolocation pin and assert the route diagram is shown.
     await page.context().grantPermissions(["geolocation"], { origin: WEB_ORIGIN });
