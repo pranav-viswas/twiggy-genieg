@@ -183,8 +183,11 @@ export function CartPanel({
       cartMutationQueueRef.current = operation
         .catch(async (err: unknown) => {
           if (!handleAuthError(err)) {
-            setError(err instanceof Error ? err.message : "Cart update failed.");
+            const message = err instanceof Error ? err.message : "Cart update failed.";
+            // Refresh server state first; refresh clears stale errors as it starts.
+            // Re-apply this mutation error afterwards so the user sees why it failed.
             await refresh();
+            setError(message);
           }
         })
         .finally(() => {
