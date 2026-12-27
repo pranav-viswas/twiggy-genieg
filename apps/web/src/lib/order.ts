@@ -122,6 +122,26 @@ export async function cancelOrder(token: string, id: string, reason?: string): P
     body: JSON.stringify(reason ? { reason } : {}),
   });
 }
+export interface PreferenceMemoryDto {
+  previousOrders: number;
+  frequentDishes: Array<{ name: string; orders: number; quantity: number }>;
+  restaurantUsuals: Array<{
+    restaurant: string;
+    orders: number;
+    items: Array<{ name: string; orders: number; quantity: number; lastOrderedAt: string }>;
+  }>;
+  recentOrders: Array<{
+    restaurant: string;
+    items: Array<{ name: string; quantity: number }>;
+    status: string;
+    createdAt: string;
+  }>;
+}
+
+export async function getPreferenceMemory(token: string): Promise<PreferenceMemoryDto> {
+  return request<PreferenceMemoryDto>("/api/orders/preferences", token);
+}
+
 export interface LiveOrderStatus {
   orderId: string;
   status: string;
