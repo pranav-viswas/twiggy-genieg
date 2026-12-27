@@ -282,6 +282,48 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     ).rejects.toMatchObject({ code: "TIMEOUT", retryable: true });
   });
 
+  it("uses non-streaming generation for tool-enabled turns on the Gemini Developer API", async () => {
+    const input: LlmGenerateInput = {
+      systemInstruction: "sys",
+      messages: [{ role: "user", text: "Call diagnostic_echo with twiggy-genie." }],
+      tools: [{
+        name: "diagnostic_echo",
+        description: "Echo the supplied value.",
+        parametersJsonSchema: {
+          type: "object",
+          properties: { value: { type: "string" } },
+          required: ["value"],
+          additionalProperties: false,
+        },
+      }],
+      toolChoice: "ANY",
+    };
+    const functionCall = { id: "echo-1", name: "diagnostic_echo", args: { value: "twiggy-genie" } };
+    const client: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({
+          text: null,
+          functionCalls: [functionCall],
+          candidates: [{
+            finishReason: "STOP",
+            content: { parts: [{ functionCall }] },
+          }],
+        })),
+        generateContentStream: vi.fn(async () => {
+          throw new Error("Streaming function calling must not be used with the Developer API key.");
+        }),
+      },
+    };
+    const provider = new GeminiProvider({ client, defaultTimeoutMs: 100 });
+    const chunks: LlmStreamChunk[] = [];
+    for await (const chunk of provider.generateStream(input)) chunks.push(chunk);
+
+    expect(client.models.generateContent).toHaveBeenCalledOnce();
+    expect(client.models.generateContentStream).not.toHaveBeenCalled();
+    expect(chunks).toContainEqual({ type: "tool_call", toolCall: functionCall });
+    expect(chunks.at(-1)?.type).toBe("done");
+  });
+
   it("times out when Gemini streaming never opens or stops yielding chunks", async () => {
     const input: LlmGenerateInput = {
       systemInstruction: "sys",
