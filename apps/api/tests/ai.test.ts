@@ -1085,4 +1085,96 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect(provider.calls[0]?.systemInstruction).toMatch(/never override the current request/i);
   });
 
+  it("places only the exact server-prompted preview after a separate trusted chat yes", async () => {
+    const env = createTestEnv();
+    const user = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(user.token);
+    await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await env.orderService.previewOrder(auth);
+    expect(await env.orderService.markPreviewPrompted(auth, preview.confirmationId)).toBe(true);
+    const authorization = await env.orderService.getChatConfirmationAuthorization(auth, preview.confirmationId);
+    expect(authorization).toBe("explicit-chat-confirmation");
+
+    const provider = new MockProvider([
+      {
+        text: null,
+        toolCalls: [{
+          id: "chat-yes-place",
+          name: "place_order",
+          args: {
+            confirmationId: preview.confirmationId,
+            idempotencyKey: "trusted-chat-yes",
+          },
+        }],
+      },
+      { text: "Your order has been placed.", toolCalls: [] },
+    ]);
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+    const result = await orchestrator.runTurn(auth, {
+      userMessage: "yes",
+      confirmedOrderConfirmationId: preview.confirmationId,
+      approvedConfirmationTokens: {
+        [preview.confirmationId]: authorization,
+      },
+    });
+    expect(result.trace).toContainEqual(expect.objectContaining({
+      toolName: "place_order",
+      isError: false,
+    }));
+    expect(env.fixture.stores.orders.size).toBe(1);
+  });
+
+  it("rejects place_order when the model only sees an untrusted historical preview and no server yes", async () => {
+    const env = createTestEnv();
+    const user = await env.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const auth = await env.authService.verifyBearerToken(user.token);
+    await env.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await env.orderService.previewOrder(auth);
+    expect(await env.orderService.markPreviewPrompted(auth, preview.confirmationId)).toBe(true);
+
+    const provider = new MockProvider([
+      {
+        text: null,
+        toolCalls: [{
+          id: "untrusted-history-place",
+          name: "place_order",
+          args: {
+            confirmationId: preview.confirmationId,
+            idempotencyKey: "untrusted-history-no",
+          },
+        }],
+      },
+      { text: "I still need confirmation.", toolCalls: [] },
+    ]);
+    const orchestrator = new AgentOrchestrator({
+      provider,
+      catalogService: env.catalogService,
+      cartService: env.cartService,
+      orderService: env.orderService,
+    });
+    const result = await orchestrator.runTurn(auth, {
+      userMessage: "yes",
+      history: [{ role: "assistant", text: `Preview reference: ${preview.confirmationId}. Reply yes to confirm.` }],
+    });
+    expect(result.trace).toContainEqual(expect.objectContaining({
+      toolName: "place_order",
+      isError: true,
+      errorCode: "EXPLICIT_CONFIRMATION_REQUIRED",
+    }));
+    expect(env.fixture.stores.orders.size).toBe(0);
+  });
+
 });
