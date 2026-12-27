@@ -357,6 +357,7 @@ export class GeminiProvider implements LlmProvider {
       contents,
       config: {
         systemInstruction: input.systemInstruction,
+        httpOptions: { timeout: timeoutMs },
         tools:
           input.tools.length > 0
             ? [
@@ -511,6 +512,7 @@ export class GeminiProvider implements LlmProvider {
           contents,
           config: {
             systemInstruction: input.systemInstruction,
+            httpOptions: { timeout: timeoutMs },
             tools:
               input.tools.length > 0
                 ? [
