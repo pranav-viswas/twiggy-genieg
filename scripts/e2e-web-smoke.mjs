@@ -342,6 +342,14 @@ async function main() {
     await cart.getByText("CI Spicy Paneer Wrap", { exact: true }).waitFor();
     await cart.getByText("Delivery: ₹30.00").waitFor();
     await cart.getByText("Total: ₹270.00").waitFor();
+
+    const cartLine = cart.locator("li").filter({ hasText: "CI Spicy Paneer Wrap" });
+    await cartLine.getByRole("button", { name: "Increase CI Spicy Paneer Wrap quantity" }).click();
+    await cart.getByText("Total: ₹510.00").waitFor();
+    await cartLine.getByRole("button", { name: "Decrease CI Spicy Paneer Wrap quantity" }).click();
+    await cart.getByText("Total: ₹270.00").waitFor();
+    log("Cart quantity controls passed the browser regression.");
+
     await composer.fill("Show me the full order preview for my cart.");
     await page.getByRole("button", { name: "Send message" }).click();
     await page.getByText("preview_order", { exact: true }).waitFor();
