@@ -421,7 +421,7 @@ export class AgentOrchestrator {
             if (!input.approvedConfirmationTokens?.[confirmationId]) {
               throw new DomainError(
                 "HIGH_VALUE_APPROVAL_REQUIRED",
-                "This order needs a separate high-value approval action before it can be placed.",
+                "A separate high-value approval is still required before this order can be placed.",
                 403,
               );
             }
