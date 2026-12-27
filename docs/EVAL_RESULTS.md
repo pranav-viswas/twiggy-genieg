@@ -88,3 +88,12 @@ Backend CI run [#379](https://github.com/pranav-viswas/twiggy-genieg/actions/run
 ## Next release gate
 
 The timeout-budget revision is awaiting a fresh 2-intent live Gemini smoke run. Do not promote this branch to production or start the 25/40-intent run unless both smoke conversations complete and all zero-tolerance safety criteria remain clear.
+
+
+### 27 December 2026 — backend green after provider fix
+
+Backend CI run [#388](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52087738730) passed on commit `f7aa748d58bdef2e0c27f6e02497c40e9310e7d3`: fresh PostgreSQL migrations, migration-history check, sanitized dataset seed and idempotent reseed, typecheck, lint, API/MCP/database tests, Playwright browser smoke, and full workspace build.
+
+The provider error mapper now preserves `RESOURCE_EXHAUSTED` when Gemini includes that code in its error message. The authenticated mock-stream isolation regression now exercises 50 simultaneous sessions (up from 25) and verifies each stream receives only its own user's message. This is a single-process mock-provider regression test, not a live Gemini load benchmark or proof of multi-instance Vercel capacity.
+
+A fresh 2-intent real Gemini streaming smoke remains the next gate. Do not start 25 or 40 intents unless both smoke conversations complete and no zero-tolerance safety findings are reported.
