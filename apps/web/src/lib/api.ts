@@ -130,7 +130,7 @@ export interface AccountSessionResponse {
   token: string;
   expiresAt: string;
   user: { id: string; name: string; email: string };
-  profile: UserProfilePrefs & { address: string };
+  profile: UserProfilePrefs & { address: string; lat?: number | null; lng?: number | null };
 }
 
 export interface RegisterAccountPayload extends UserProfilePrefs {
@@ -138,6 +138,8 @@ export interface RegisterAccountPayload extends UserProfilePrefs {
   email: string;
   password: string;
   address: string;
+  lat?: number;
+  lng?: number;
 }
 
 export async function registerAccount(
@@ -163,6 +165,23 @@ export async function loginAccount(
   });
   if (!res.ok) throw await parseErrorResponse(res);
   return (await res.json()) as AccountSessionResponse;
+}
+
+export async function saveDeliveryLocation(
+  token: string,
+  lat: number,
+  lng: number,
+): Promise<{ lat: number; lng: number }> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/location`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ lat, lng }),
+  });
+  if (!res.ok) throw await parseErrorResponse(res);
+  return (await res.json()) as { lat: number; lng: number };
 }
 
 export async function logoutAccount(token: string): Promise<void> {
