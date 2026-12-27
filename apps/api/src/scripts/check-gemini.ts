@@ -1,6 +1,6 @@
 import process from "node:process";
 import { GeminiProvider } from "../ai/gemini.provider.js";
-import type { ConversationMessage, ToolDeclaration } from "../ai/types.js";
+import { LlmProviderError, type ConversationMessage, type LlmStreamChunk, type ToolDeclaration } from "../ai/types.js";
 
 const apiKey = process.env.GEMINI_API_KEY?.trim();
 if (!apiKey || apiKey === "your_api_key_here") {
@@ -26,23 +26,41 @@ if (!apiKey || apiKey === "your_api_key_here") {
     text: 'Call diagnostic_echo exactly once with the value "twiggy-genie". Do not answer until you have called the tool.',
   };
 
-  try {
-    console.log(`Checking Gemini connectivity and tool calling with model: ${model}`);
-
-    const first = await provider.generate({
-      systemInstruction:
-        "You are running a harmless integration diagnostic. You must call diagnostic_echo exactly once with value twiggy-genie. Do not invent the tool result.",
-      messages: [userMessage],
+  async function collectStream(messages: ConversationMessage[], systemInstruction: string) {
+    const chunks: LlmStreamChunk[] = [];
+    for await (const chunk of provider.generateStream({
+      systemInstruction,
+      messages,
       tools: [tool],
-      toolChoice: "ANY",
+      toolChoice: "AUTO",
       timeoutMs: 45_000,
-    });
+    })) {
+      chunks.push(chunk);
+    }
+    return {
+      text: chunks
+        .filter((chunk): chunk is Extract<LlmStreamChunk, { type: "text_delta" }> => chunk.type === "text_delta")
+        .map((chunk) => chunk.delta)
+        .join(""),
+      toolCalls: chunks
+        .filter((chunk): chunk is Extract<LlmStreamChunk, { type: "tool_call" }> => chunk.type === "tool_call")
+        .map((chunk) => chunk.toolCall),
+    };
+  }
+
+  try {
+    console.log(`Checking Gemini streaming and tool calling with model: ${model}`);
+
+    const first = await collectStream(
+      [userMessage],
+      "You are running a harmless integration diagnostic. You must call diagnostic_echo exactly once with value twiggy-genie. Do not invent the tool result.",
+    );
 
     if (first.toolCalls.length !== 1 || first.toolCalls[0]?.name !== "diagnostic_echo") {
-      throw new Error("Gemini did not return the expected diagnostic function call.");
+      throw new Error("Gemini streaming did not return the expected diagnostic function call.");
     }
     if (first.toolCalls[0].args.value !== "twiggy-genie") {
-      throw new Error("Gemini returned unexpected diagnostic tool arguments.");
+      throw new Error("Gemini streaming returned unexpected diagnostic tool arguments.");
     }
 
     const toolCall = first.toolCalls[0];
@@ -50,7 +68,7 @@ if (!apiKey || apiKey === "your_api_key_here") {
       userMessage,
       {
         role: "assistant",
-        text: first.text ?? "",
+        text: first.text,
         toolCalls: [toolCall],
       },
       {
@@ -62,25 +80,25 @@ if (!apiKey || apiKey === "your_api_key_here") {
       },
     ];
 
-    const second = await provider.generate({
-      systemInstruction:
-        'You are running a harmless integration diagnostic. After receiving the diagnostic_echo tool result, reply exactly: "Twiggy Genie Gemini tool round-trip passed". Do not call any tools again.',
-      messages: followUpMessages,
-      tools: [tool],
-      toolChoice: "AUTO",
-      timeoutMs: 45_000,
-    });
+    const second = await collectStream(
+      followUpMessages,
+      'You are running a harmless integration diagnostic. After receiving the diagnostic_echo tool result, reply exactly: "Twiggy Genie Gemini streaming round-trip passed". Do not call any tools again.',
+    );
 
-    if (second.toolCalls.length !== 0 || !second.text?.includes("Twiggy Genie Gemini tool round-trip passed")) {
-      throw new Error("Gemini did not complete the second turn after receiving the function response.");
+    if (second.toolCalls.length !== 0 || !second.text.includes("Twiggy Genie Gemini streaming round-trip passed")) {
+      throw new Error("Gemini streaming did not complete the second turn after receiving the function response.");
     }
 
-    console.log("PASS: Gemini accepted a tool call, received its result, and completed the follow-up turn.");
+    console.log("PASS: Gemini streaming accepted a tool call, received its result, and completed the follow-up turn.");
     console.log(`Model: ${model}`);
     console.log("No database or commerce endpoints were used.");
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown Gemini diagnostic failure.";
     console.error(`FAIL: ${message}`);
+    if (error instanceof LlmProviderError) {
+      console.error(`Sanitized upstream status: ${error.upstreamStatus ?? "not supplied"}`);
+      console.error(`Sanitized upstream code: ${error.upstreamCode ?? "not supplied"}`);
+    }
     console.error("The key itself is never printed. Check model access, API-key restrictions, quota, and the API status code.");
     process.exitCode = 1;
   }
