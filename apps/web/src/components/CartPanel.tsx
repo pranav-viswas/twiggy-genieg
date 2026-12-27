@@ -243,9 +243,24 @@ export function CartPanel({
   };
 
   const handlePreview = async () => {
+    if (mutationLockRef.current) return;
+    mutationLockRef.current = true;
+    setMutating(true);
     setError(null);
     setSuccess(null);
     try {
+      // Finish every accepted +/− tap before the server snapshots the cart version.
+      await quantityQueueRef.current;
+      const latestCart = cartRef.current;
+      if (!latestCart || latestCart.items.length === 0) {
+        setError("Your cart is empty. Add an item before previewing.");
+        return;
+      }
+      if (!latestCart.withinBudget) {
+        setError("Your cart exceeds your saved budget. Reduce the quantity before checkout.");
+        return;
+      }
+
       const nextPreview = await orderApi.previewOrder(token);
       setPreview(nextPreview);
       setLastRoutePreview({
@@ -259,6 +274,9 @@ export function CartPanel({
       setIdempotencyKey(crypto.randomUUID());
     } catch (err) {
       if (!handleAuthError(err)) setError(err instanceof Error ? err.message : "Failed to preview order.");
+    } finally {
+      mutationLockRef.current = false;
+      setMutating(false);
     }
   };
 
@@ -274,8 +292,18 @@ export function CartPanel({
       async (position) => {
         try {
           await saveDeliveryLocation(token, position.coords.latitude, position.coords.longitude);
-          setLocationStatus("Delivery pin saved. Refresh the order preview to see your route.");
-          if (cart && cart.items.length > 0) {
+          setLocationStatus("Delivery pin saved. Preparing the latest cart route preview…");
+          // A location request may overlap with accepted cart taps. Wait for the latest
+          // queued quantity, then lock the cart while the matching route preview is made.
+          await quantityQueueRef.current;
+          if (mutationLockRef.current) {
+            setLocationStatus("Delivery pin saved. Finish the current cart update, then preview again.");
+            return;
+          }
+          mutationLockRef.current = true;
+          setMutating(true);
+          const latestCart = cartRef.current;
+          if (latestCart && latestCart.items.length > 0) {
             const nextPreview = await orderApi.previewOrder(token);
             setPreview(nextPreview);
             setLastRoutePreview({
@@ -294,6 +322,8 @@ export function CartPanel({
             setLocationStatus(err instanceof Error ? err.message : "Could not save delivery pin.");
           }
         } finally {
+          mutationLockRef.current = false;
+          setMutating(false);
           setLocationBusy(false);
         }
       },
@@ -516,14 +546,14 @@ export function CartPanel({
         </div>
       ) : null}
       <div className="delivery-location-actions">
-        <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveDeliveryPin} disabled={locationBusy}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveDeliveryPin} disabled={locationBusy || mutating}>
           {locationBusy ? "Saving location…" : "Use my current location for delivery map"}
         </button>
         {locationStatus ? <span className="field-hint" role="status">{locationStatus}</span> : null}
       </div>
       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
         {!empty ? <button className="btn btn-ghost btn-sm" type="button" onClick={handleClear} disabled={mutating}>Clear</button> : null}
-        {!empty ? <button className="btn btn-primary btn-sm" type="button" onClick={handlePreview} disabled={mutating || !cart.withinBudget}>Preview order</button> : null}
+        {!empty ? <button className="btn btn-primary btn-sm" type="button" onClick={handlePreview} disabled={mutating || locationBusy || !cart.withinBudget || quantityUpdating}>Preview order</button> : null}
       </div>
       {preview ? (
         <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
