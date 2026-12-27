@@ -397,6 +397,7 @@ export function CartPanel({
       setIdempotencyKey(null);
       setConfirmed(false);
       await refresh();
+      await refreshPreferenceMemory();
     } catch (err) {
       if (!handleAuthError(err)) setError(err instanceof Error ? err.message : "Order failed.");
     } finally {
@@ -587,6 +588,9 @@ export function CartPanel({
               <span className="order-summary-id" title={placedOrder.id}>
                 Order #{placedOrder.id.slice(0, 8).toUpperCase()}
               </span>
+              {lastRoutePreview?.restaurantName ? (
+                <strong className="order-summary-restaurant">{lastRoutePreview.restaurantName}</strong>
+              ) : null}
             </div>
             <span className={`badge ${placedOrder.status === "CANCELLED" ? "badge-warning" : "badge-forest"}`}>
               {placedOrder.status.replaceAll("_", " ")}
@@ -595,7 +599,7 @@ export function CartPanel({
 
           <div className="order-summary-stats">
             <div className="order-summary-stat">
-              <span>Total paid</span>
+              <span>Order total</span>
               <strong>₹{(placedOrder.totalPaise / 100).toFixed(2)}</strong>
             </div>
             <div className="order-summary-stat">
