@@ -6,6 +6,8 @@ export interface UserProfilePrefs {
   city: SupportedCity;
   address?: string;
   budget?: number;
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export interface StoredSession {
