@@ -424,8 +424,10 @@ async function main() {
     await liveDirections.waitFor();
     const directionsHref = await liveDirections.getAttribute("href");
     assert.ok(
-      directionsHref?.startsWith("https://www.google.com/maps/dir/?api=1&origin=12.9352,77.6245&destination="),
-      `Live directions must use the approved delivery pin. Actual URL: ${directionsHref}`,
+      directionsHref?.startsWith(
+        "https://www.google.com/maps/dir/?api=1&origin=12.9716,77.5946&destination=12.9352,77.6245&travelmode=driving",
+      ),
+      `Live directions must route from the fixture restaurant to the approved delivery pin. Actual URL: ${directionsHref}`,
     );
     assert.equal(await liveDirections.getAttribute("target"), "_blank");
     log("Delivery map preview and live Google Maps directions passed with the user's browser-approved delivery pin.");
