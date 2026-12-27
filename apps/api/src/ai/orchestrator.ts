@@ -551,7 +551,7 @@ export class AgentOrchestrator {
           }
         } else {
           const modelOutput = await this.provider.generate({
-            systemInstruction: this.systemInstruction,
+            systemInstruction: turnSystemInstruction,
             messages,
             tools: toolDeclarations,
             timeoutMs: this.requestTimeoutMs,
