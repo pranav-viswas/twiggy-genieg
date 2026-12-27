@@ -72,6 +72,7 @@ export interface GeminiClientLike {
       contents: Content[];
       config?: {
         systemInstruction?: string;
+        httpOptions?: { timeout?: number };
         tools?: Array<{
           functionDeclarations: Array<{
             name: string;
