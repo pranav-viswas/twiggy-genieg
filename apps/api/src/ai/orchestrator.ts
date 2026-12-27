@@ -608,11 +608,13 @@ export class AgentOrchestrator {
         const reply =
           assistantText.trim() ||
           "I could not generate a response right now. Please try rephrasing your request.";
+        const usage = usagePayload();
         yield {
           type: "message_complete",
           reply,
           iterations: iteration,
           iterationsExhausted: false,
+          ...(usage ? { usage } : {}),
         };
         return;
       }
@@ -766,11 +768,13 @@ export class AgentOrchestrator {
 
     const fallback =
       "I reached the maximum number of tool steps for this request. Please clarify or try a simpler request.";
+    const usage = usagePayload();
     yield {
       type: "message_complete",
       reply: fallback,
       iterations: this.maxIterations,
       iterationsExhausted: true,
+      ...(usage ? { usage } : {}),
     };
   }
 }
