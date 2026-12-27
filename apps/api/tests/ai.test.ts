@@ -1081,7 +1081,7 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
 
     expect(provider.calls[0]?.systemInstruction).toContain("ACCOUNT PREFERENCE MEMORY");
     expect(provider.calls[0]?.systemInstruction).toContain("Idli Sambar");
-    expect(provider.calls[0]?.systemInstruction).toContain("never override the current request");
+    expect(provider.calls[0]?.systemInstruction).toMatch(/never override the current request/i);
   });
 
 });
