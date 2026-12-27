@@ -31,9 +31,11 @@ export function CartPanel({
 }) {
   const [cart, setCart] = useState<cartApi.CartViewDto | null>(null);
   const cartRef = useRef<cartApi.CartViewDto | null>(null);
-  const quantityQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const pendingQuantityOpsRef = useRef(0);
-  const [quantityUpdating, setQuantityUpdating] = useState(false);
+  // Every cart mutation (quantity, remove, clear) shares one ordered queue.
+  // This prevents stale quantity writes and delete/update races.
+  const cartMutationQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingCartOpsRef = useRef(0);
+  const [cartUpdating, setCartUpdating] = useState(false);
   const applyCart = useCallback((next: cartApi.CartViewDto) => {
     cartRef.current = next;
     setCart(next);
@@ -161,77 +163,74 @@ export function CartPanel({
     return () => controller.abort();
   }, [activeOrderId, token, onOrderStatusUpdate, handleAuthError]);
 
-  const mutate = useCallback(
-    async (fn: () => Promise<cartApi.CartViewDto>) => {
-      if (mutationLockRef.current) return;
-      // Stop accepting new quantity taps, then let already accepted taps finish in order.
-      mutationLockRef.current = true;
-      setMutating(true);
-      await quantityQueueRef.current;
+  const enqueueCartOperation = useCallback(
+    (fn: () => Promise<cartApi.CartViewDto | null>, releaseMutationLock = false) => {
+      pendingCartOpsRef.current += 1;
+      setCartUpdating(true);
       setError(null);
       setPreview(null);
       setApprovalToken(null);
       setIdempotencyKey(null);
       setConfirmed(false);
-      try {
-        applyCart(await fn());
-      } catch (err) {
-        if (!handleAuthError(err)) {
-          setError(err instanceof Error ? err.message : "Cart update failed.");
-          await refresh();
-        }
-      } finally {
-        mutationLockRef.current = false;
-        setMutating(false);
-      }
+
+      const operation = cartMutationQueueRef.current.then(async () => {
+        const updated = await fn();
+        if (updated) applyCart(updated);
+      });
+
+      // Always recover the queue after an API error so one failed request cannot
+      // permanently disable all following cart controls.
+      cartMutationQueueRef.current = operation
+        .catch(async (err: unknown) => {
+          if (!handleAuthError(err)) {
+            setError(err instanceof Error ? err.message : "Cart update failed.");
+            await refresh();
+          }
+        })
+        .finally(() => {
+          pendingCartOpsRef.current = Math.max(0, pendingCartOpsRef.current - 1);
+          if (pendingCartOpsRef.current === 0) setCartUpdating(false);
+          if (releaseMutationLock) {
+            mutationLockRef.current = false;
+            setMutating(false);
+          }
+        });
     },
     [applyCart, handleAuthError, refresh],
   );
 
-  // Serialize +/- operations against the latest server-confirmed quantity. This
-  // preserves rapid taps instead of silently dropping them while one request is pending.
+  const mutate = useCallback(
+    (fn: () => Promise<cartApi.CartViewDto>) => {
+      if (mutationLockRef.current) return;
+      // Queue remove/clear after any accepted +/- requests and stop accepting
+      // more quantity taps until this destructive operation has completed.
+      mutationLockRef.current = true;
+      setMutating(true);
+      enqueueCartOperation(fn, true);
+    },
+    [enqueueCartOperation],
+  );
+
   const handleQuantityStep = (dishId: string, delta: -1 | 1) => {
     if (mutationLockRef.current) return;
-    pendingQuantityOpsRef.current += 1;
-    setQuantityUpdating(true);
-    setError(null);
-    setPreview(null);
-    setApprovalToken(null);
-    setIdempotencyKey(null);
-    setConfirmed(false);
 
-    const operation = quantityQueueRef.current.then(async () => {
-      const currentCart = cartRef.current;
-      const item = currentCart?.items.find((entry) => entry.dishId === dishId);
-      let updated: cartApi.CartViewDto;
+    enqueueCartOperation(async () => {
+      // Resolve quantity only when this operation reaches the front of the queue.
+      // The cart ref is updated after each successful server response.
+      const item = cartRef.current?.items.find((entry) => entry.dishId === dishId);
 
       if (!item) {
-        if (delta < 0) return;
-        // A previous queued decrement may remove the last unit; a following + restores it.
-        updated = await cartApi.addToCart(token, dishId, 1);
-      } else {
-        const nextQuantity = Math.max(0, Math.min(50, item.quantity + delta));
-        if (nextQuantity === item.quantity) return;
-        updated = nextQuantity === 0
-          ? await cartApi.removeCartItem(token, dishId)
-          : await cartApi.updateCartItem(token, dishId, nextQuantity);
+        if (delta < 0) return null;
+        return cartApi.addToCart(token, dishId, 1);
       }
 
-      applyCart(updated);
-    });
+      const nextQuantity = Math.max(0, Math.min(50, item.quantity + delta));
+      if (nextQuantity === item.quantity) return null;
 
-    quantityQueueRef.current = operation.catch(async (err: unknown) => {
-      if (!handleAuthError(err)) {
-        setError(err instanceof Error ? err.message : "Cart quantity update failed.");
-        await refresh();
-      }
+      return nextQuantity === 0
+        ? cartApi.removeCartItem(token, dishId)
+        : cartApi.updateCartItem(token, dishId, nextQuantity);
     });
-
-    const finish = () => {
-      pendingQuantityOpsRef.current = Math.max(0, pendingQuantityOpsRef.current - 1);
-      if (pendingQuantityOpsRef.current === 0) setQuantityUpdating(false);
-    };
-    void quantityQueueRef.current.then(finish, finish);
   };
 
   const handleRemove = (dishId: string) => {
@@ -461,7 +460,7 @@ export function CartPanel({
       {empty ? <p>Your cart is empty.</p> : null}
       {!empty && cart.restaurant ? <p><strong>{cart.restaurant.name}</strong></p> : null}
       {!empty && !cart.withinBudget ? <div className="alert alert-warning" role="alert">Your cart exceeds your saved budget. Reduce the quantity or remove an item before checkout.</div> : null}
-      {quantityUpdating ? <p role="status" aria-live="polite" className="field-hint">Updating quantity…</p> : null}
+      {cartUpdating ? <p role="status" aria-live="polite" className="field-hint">Updating cart…</p> : null}
       {!empty ? (
         <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {cart.items.map((item) => (
