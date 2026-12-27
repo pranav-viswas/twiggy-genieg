@@ -427,6 +427,24 @@ export class GeminiProvider implements LlmProvider {
    * - Stops cleanly on AbortSignal cancellation or timeout.
    */
   async *generateStream(input: LlmGenerateInput): AsyncGenerator<LlmStreamChunk> {
+    if (input.signal?.aborted) return;
+
+    // The Gemini Developer API (AI Studio API-key auth) supports function calling
+    // through generateContent, but does not support streaming function calling.
+    // Keep browser SSE/tool traces while using a normal model response for any
+    // turn that declares tools. Text-only turns can still use true token streaming.
+    if (input.tools.length > 0) {
+      const output = await this.generate(input);
+      if (input.signal?.aborted) return;
+      if (output.text) yield { type: "text_delta", delta: output.text };
+      for (const toolCall of output.toolCalls) {
+        if (input.signal?.aborted) return;
+        yield { type: "tool_call", toolCall };
+      }
+      yield { type: "done", finishReason: output.finishReason, usage: output.usage };
+      return;
+    }
+
     yield* this.generateStreamAttempt(input, 0);
   }
 
