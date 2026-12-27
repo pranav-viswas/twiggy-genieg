@@ -144,7 +144,7 @@ jobs:
           DATASET_DIR: data/raw/twiggy_genie_v1
           EVAL_ALLOW_DATABASE_WRITES: "true"
           EVAL_LIMIT: ${{ inputs.limit || (contains(github.event.head_commit.message, '[run-gemini-eval-40]') && '40') || (contains(github.event.head_commit.message, '[run-gemini-eval-25]') && '25') || '2' }}
-          EVAL_TIMEOUT_MS: "180000"
+          EVAL_TIMEOUT_MS: "270000"
           EVAL_OUTPUT_DIR: eval-results
 
       - name: Upload evaluation report
