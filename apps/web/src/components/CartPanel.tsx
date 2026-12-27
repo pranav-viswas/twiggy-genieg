@@ -237,7 +237,9 @@ export function CartPanel({
   };
 
   const handleRemove = (dishId: string) => {
-    void mutate(() => cartApi.removeCartItem(token, dishId));
+    // The PATCH quantity contract explicitly supports zero as removal. Use it
+    // for the UI action so remove shares the same validated path as +/-.
+    void mutate(() => cartApi.updateCartItem(token, dishId, 0));
   };
 
   const handleClear = () => {
