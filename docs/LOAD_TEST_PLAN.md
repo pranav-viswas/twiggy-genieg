@@ -4,7 +4,7 @@
 
 - `POST /api/chat` validates the request body, accepts at most 20 history messages with 4,000 characters per message, and applies a 30-request-per-minute per-user chat limit.
 - Registration and login apply an 8-attempt-per-minute per-IP limit.
-- The agent has a bounded tool loop (six iterations by default), streams SSE events, and aborts upstream work when the client disconnects.
+- The agent streams SSE events and aborts upstream work when the client disconnects. Each model turn is bounded at 45 seconds and one chat request is limited to five model iterations (at most 225 seconds of model wait, plus tool execution), leaving headroom under the API project's configured 300-second Fluid Compute function timeout.
 - The intent evaluator creates a fresh test identity for each sample and runs intents sequentially. It supports 2, 25, or all 40 original dataset intents.
 - Real Gemini evaluation runs against disposable PostgreSQL in GitHub Actions. It must not be pointed at Neon production because it creates test users and may exercise cart/order tools.
 
