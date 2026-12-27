@@ -470,7 +470,6 @@ export function createInMemoryDb(seed?: {
           if (confirmation.userId !== args.where.userId) return false;
           if (args.where.consumedAt === null && confirmation.consumedAt !== null) return false;
           if (args.where.invalidatedAt === null && confirmation.invalidatedAt !== null) return false;
-          if (args.where.promptedAt?.not === null && confirmation.promptedAt !== null) return false;
           if (args.where.promptedAt?.not !== undefined && confirmation.promptedAt === null) return false;
           if (args.where.expiresAt?.gt && confirmation.expiresAt.getTime() <= args.where.expiresAt.gt.getTime()) return false;
           return true;
