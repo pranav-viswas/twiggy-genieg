@@ -282,7 +282,7 @@ export function CartPanel({
 
   const handleSaveDeliveryPin = () => {
     setLocationStatus(null);
-    if (locationBusy) return;
+    if (locationBusy || mutationLockRef.current) return;
     if (!navigator.geolocation) {
       setLocationStatus("Location services are not available in this browser.");
       return;
@@ -290,6 +290,7 @@ export function CartPanel({
     setLocationBusy(true);
     navigator.geolocation.getCurrentPosition(
       async (position) => {
+        let ownsMutationLock = false;
         try {
           await saveDeliveryLocation(token, position.coords.latitude, position.coords.longitude);
           setLocationStatus("Delivery pin saved. Preparing the latest cart route preview…");
@@ -301,6 +302,7 @@ export function CartPanel({
             return;
           }
           mutationLockRef.current = true;
+          ownsMutationLock = true;
           setMutating(true);
           const latestCart = cartRef.current;
           if (latestCart && latestCart.items.length > 0) {
@@ -322,8 +324,10 @@ export function CartPanel({
             setLocationStatus(err instanceof Error ? err.message : "Could not save delivery pin.");
           }
         } finally {
-          mutationLockRef.current = false;
-          setMutating(false);
+          if (ownsMutationLock) {
+            mutationLockRef.current = false;
+            setMutating(false);
+          }
           setLocationBusy(false);
         }
       },
