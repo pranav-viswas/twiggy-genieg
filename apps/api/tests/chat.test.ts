@@ -444,7 +444,9 @@ describe("Phase 4B Authenticated Streaming Chat API (POST /api/chat)", () => {
           (message) => message.role === "tool" && message.toolName === "preview_order",
         );
         if (priorPreview && priorPreview.role === "tool" && !priorPreview.isError) {
-          const confirmationId = (priorPreview.result as { confirmationId?: string }).confirmationId;
+          const confirmationId = (
+            priorPreview.result as { data?: { confirmationId?: string } }
+          ).data?.confirmationId;
           yield {
             type: "text_delta",
             delta: `Your cart preview is ready. Preview reference: ${confirmationId}. Reply yes to confirm.`,
