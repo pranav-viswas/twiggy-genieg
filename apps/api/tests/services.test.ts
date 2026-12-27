@@ -558,4 +558,42 @@ describe("Phase 2A Core Domain Services", () => {
     expect((await f.orderService.trackOrder(auth, placed.order.id)).status).toBe("DELIVERED");
   });
 
+  it("builds per-account preference memory from recent orders without crossing users", async () => {
+    const f = buildFixture();
+    const firstUser = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const firstAuth = await f.authService.verifyBearerToken(firstUser.token);
+
+    for (const idempotencyKey of ["preference-order-1", "preference-order-2"]) {
+      await f.cartService.addToCart(firstAuth, { dishId: "D0001", quantity: 1 });
+      const preview = await f.orderService.previewOrder(firstAuth);
+      await f.orderService.placeOrder(firstAuth, {
+        confirmationId: preview.confirmationId,
+        idempotencyKey,
+      });
+    }
+
+    const memory = await f.orderService.getPreferenceMemory(firstAuth);
+    expect(memory.previousOrders).toBe(2);
+    expect(memory.frequentDishes).toEqual([
+      expect.objectContaining({ name: "Idli Sambar", orders: 2, quantity: 2 }),
+    ]);
+    expect(memory.recentOrders).toHaveLength(2);
+    expect(memory.recentOrders.every((order) => order.restaurant === "Chaat Hub 1")).toBe(true);
+
+    const secondUser = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const secondAuth = await f.authService.verifyBearerToken(secondUser.token);
+    const secondMemory = await f.orderService.getPreferenceMemory(secondAuth);
+    expect(secondMemory.previousOrders).toBe(0);
+    expect(secondMemory.frequentDishes).toHaveLength(0);
+    expect(secondMemory.recentOrders).toHaveLength(0);
+  });
+
 });
