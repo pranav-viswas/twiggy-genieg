@@ -374,8 +374,11 @@ async function main() {
     await cart.getByText("Total: ₹270.00").waitFor();
     await cartLine.locator('[data-testid^="cart-quantity-"]').getByText("1", { exact: true }).waitFor();
 
-    // Removing the selected line must remove that exact dish from the rendered cart.
+    // Removing the selected line must use the validated PATCH quantity=0 contract.
     // Do not assume the entire cart is empty: a real cart may contain other dishes.
+    const quantityTestId = await cartLine.locator('[data-testid^="cart-quantity-"]').getAttribute("data-testid");
+    assert.ok(quantityTestId?.startsWith("cart-quantity-"), "Cart row must expose its dish ID.");
+    const removedDishId = quantityTestId.slice("cart-quantity-".length);
     await cartLine.getByRole("button", { name: /Remove CI Spicy Paneer Wrap/ }).click();
     try {
       await cartLine.waitFor({ state: "detached", timeout: 10_000 });
@@ -384,6 +387,19 @@ async function main() {
         `Remove did not remove the selected cart line. Cart: ${await cart.innerText()}. Cart API responses: ${JSON.stringify(cartApiResponses)}`,
       );
     }
+
+    const removeApiResponse = cartApiResponses.findLast((entry) =>
+      entry.method === "PATCH" &&
+      entry.url === `/api/cart/items/${encodeURIComponent(removedDishId)}` &&
+      entry.status === 200,
+    );
+    assert.ok(removeApiResponse, `Remove should PATCH quantity=0 successfully. Responses: ${JSON.stringify(cartApiResponses)}`);
+    const removedCart = JSON.parse(removeApiResponse.body);
+    assert.equal(
+      removedCart.items.some((item) => item.dishId === removedDishId),
+      false,
+      "The server response must no longer contain the removed dish.",
+    );
 
     // Restore the fixture dish so the remaining checkout flow can continue.
     const safeDish = page.locator(".dish-row").filter({ hasText: "CI Spicy Paneer Wrap" });
