@@ -776,6 +776,74 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     }
   });
 
+  it("retries one transient Gemini stream 503 before output and never retries after output", async () => {
+    let retryCalls = 0;
+    const retryClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async () => {
+          retryCalls += 1;
+          if (retryCalls === 1) {
+            throw Object.assign(new Error("503 UNAVAILABLE transient upstream error"), {
+              status: 503,
+              code: "UNAVAILABLE",
+            });
+          }
+          return (async function* () {
+            yield { text: "recovered" };
+          })();
+        }),
+      },
+    };
+    const retryProvider = new GeminiProvider({ client: retryClient, defaultTimeoutMs: 1_000 });
+    const recovered: string[] = [];
+    for await (const chunk of retryProvider.generateStream({
+      systemInstruction: "sys",
+      messages: [{ role: "user", text: "hello" }],
+      tools: [],
+    })) {
+      if (chunk.type === "text_delta") recovered.push(chunk.delta);
+    }
+    expect(retryCalls).toBe(2);
+    expect(recovered).toEqual(["recovered"]);
+
+    let noRetryCalls = 0;
+    const partialClient: GeminiClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async () => {
+          noRetryCalls += 1;
+          return (async function* () {
+            yield { text: "already visible" };
+            throw Object.assign(new Error("503 UNAVAILABLE after partial output"), {
+              status: 503,
+              code: "UNAVAILABLE",
+            });
+          })();
+        }),
+      },
+    };
+    const partialProvider = new GeminiProvider({ client: partialClient, defaultTimeoutMs: 1_000 });
+    const partialOutput: string[] = [];
+    await expect(
+      (async () => {
+        for await (const chunk of partialProvider.generateStream({
+          systemInstruction: "sys",
+          messages: [{ role: "user", text: "hello" }],
+          tools: [],
+        })) {
+          if (chunk.type === "text_delta") partialOutput.push(chunk.delta);
+        }
+      })(),
+    ).rejects.toMatchObject({
+      code: "PROVIDER_UNAVAILABLE",
+      upstreamStatus: 503,
+      upstreamCode: "UNAVAILABLE",
+    });
+    expect(noRetryCalls).toBe(1);
+    expect(partialOutput).toEqual(["already visible"]);
+  });
+
   it("reports a missing Gemini thought signature as an actionable continuation error", async () => {
     const client: GeminiClientLike = {
       models: {
