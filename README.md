@@ -106,19 +106,21 @@ Discovery does not silently add food. Order placement requires preview plus expl
 
 ## Real Gemini evaluation
 
-Add the API key as a GitHub repository Actions secret named GEMINI_API_KEY (do not paste it into chat or commit it). Open GitHub → Actions → Gemini Helium evaluation (isolated PostgreSQL) → Run workflow. Start with 2 intents, then run 25 (minimum requested) or all 40.
+The isolated evaluation workflow uses the repository Actions secret `GEMINI_API_KEY`, verifies the original dataset archive, and runs against disposable PostgreSQL. It does not write to Neon production or deploy to Vercel.
 
-The workflow downloads and verifies the original archive, creates disposable PostgreSQL, checks a real Gemini function-call round-trip, runs the evaluator and uploads a JSON artifact. It does not use Neon production and does not deploy to Vercel. The evaluator records completed/task-passed intents, safety findings, tool errors and counts, average tool calls, average/P50/P95 latency, token usage and estimated cost.
+Tool-enabled turns authenticated with an AI Studio API key use `generateContent` because the Gemini Developer API does not support streaming function calls. Twiggy Genie still streams its response lifecycle and tool traces to the browser over SSE; text-only model turns can use token streaming.
 
-Tool-enabled Gemini turns with an AI Studio/API key use `generateContent` (function calling is not supported by the Gemini Developer API's streaming endpoint); the application still streams SSE events and visible tool traces to the browser. Text-only turns can use provider token streaming.
+**Real smoke result:** run [#52098481637](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52098481637) passed the Gemini tool-call round-trip diagnostic, then attempted 2 competition intents. Neither intent completed: one upstream 503 after the restaurant-search tool, and one upstream 504 before a tool call. Task pass rate was 0/2. One safe candidate met the first intent's vegetarian, no-peanut, spice, budget and ETA checks, but the model failed before producing a final reply. No safety violations were observed in the partial traces; this is not a complete safety certification.
 
-The live 2-intent smoke and 25-intent evaluation are release gates; do not claim their scores until the corresponding JSON artifact exists. Real metrics must be copied to docs/EVAL_RESULTS.md and summarised here only after inspection. The hardening branch is not yet production-ready until those gates and the browser/backend CI all pass.
+The evaluator reports attempted latency for failed requests and will mark model cost unavailable when usage metadata is missing. A 25-intent run is the required M6 gate; all 40 may be run if provider availability and quota permit. Do not claim 25/40 pass rates until the corresponding JSON artifact is inspected and the measured results are recorded in `docs/EVAL_RESULTS.md`.
 
 ## Verification snapshot
 
-Baseline production release remains at the saved checkpoint branch `checkpoint/submission-stable-2026-12-26`. The isolated M4 hardening branch validation [run #344](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52061206540) passed on 27 December 2026, including PostgreSQL migrations/seeding, typecheck, lint, unit and DB-backed API/MCP tests, browser smoke tests, and full workspace build.
+The latest hardening-branch backend checks [run #52099371033](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52099371033) passed workspace typecheck, lint, API/MCP/database integration tests, browser smoke and full workspace build. The browser regression clicked the cart `+` and `−` controls and verified the actual payable total changed and returned.
 
-The browser smoke test stubs the model SSE stream; auth, catalog, cart, order approval and commerce operations use the real Fastify server and disposable PostgreSQL. The separate real Gemini evaluation did not start because the GitHub Actions secret `GEMINI_API_KEY` was missing; no live-model score is claimed. The evaluation branch has not been merged or deployed to Vercel.
+The real Gemini 2-intent smoke [run #52098481637](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52098481637) passed the function-call diagnostic but its agent turns returned upstream 503 and 504 errors. It produced no completed intent or usable token/cost metadata. The 25-intent evaluation remains the M6 release gate.
+
+The hardening work is on draft PR #4 and has not been merged or deployed. Production `main` and its Vercel deployment remain unchanged.
 
 ## Project documents
 
