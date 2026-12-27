@@ -12,7 +12,17 @@ export const registerAccountSchema = z.object({
   allergens: z.array(z.string().trim().min(1).max(64).transform((value) => value.toLowerCase())).max(20).default([]),
   city: citySchema,
   budget: z.number().positive().finite().optional(),
-}).strict();
+  lat: z.number().finite().min(-90).max(90).optional(),
+  lng: z.number().finite().min(-180).max(180).optional(),
+}).strict().superRefine((value, context) => {
+  if ((value.lat === undefined) !== (value.lng === undefined)) {
+    context.addIssue({
+      code: "custom",
+      message: "Delivery latitude and longitude must be provided together.",
+      path: ["lat"],
+    });
+  }
+});
 
 export const loginAccountSchema = z.object({
   email: emailSchema,
