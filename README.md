@@ -6,10 +6,12 @@ Describe a meal in natural language — for example, “Find spicy vegetarian fo
 
 ## Feature summary
 
-- Personal signup/login, saved diet/allergen/city/budget/address preferences and per-user cart/order isolation.
+- Personal signup/login, saved diet/allergen/city/budget/address preferences, optional user-approved delivery coordinates and per-user cart/order isolation.
 - Restaurant and dish discovery with city, cuisine, rating, spice, diet, allergens, delivered budget, open-status and ETA filters.
-- Live cart, quantity updates/removal, itemized pricing, expiring order preview, explicit confirmation, ₹2,000 high-value approval, idempotent order placement, tracking and cancellation.
-- Gemini Helium tool-calling agent with multi-turn context, quantity edits, safe same-restaurant dish swaps, streamed responses and visible tool traces.
+- Live cart with responsive +/− quantity controls, duplicate-dish merging, removal, itemized pricing, expiring order preview, explicit confirmation, ₹2,000 high-value approval, idempotent order placement, tracking and cancellation.
+- Delivery route preview from a user-approved location pin, with restaurant and delivery markers, straight-line distance and ETA. It is an illustrative preview, not turn-by-turn navigation or courier GPS.
+- Gemini Helium tool-calling agent with multi-turn context, quantity edits, safe same-restaurant dish swaps, one-question ambiguity handling, cart preview before checkout, and visible tool traces.
+- Account-scoped preference memory based on the user's prior non-cancelled orders, plus SSE order-status updates written into the chat.
 - Authenticated Streamable HTTP MCP server at /mcp with the exact eight required tools.
 - Server-side safety checks, fail-closed allergen handling, strict input schemas, prompt-injection isolation and transactional order validation.
 
@@ -104,11 +106,13 @@ Discovery does not silently add food. Order placement requires preview plus expl
 
 ## Real Gemini evaluation
 
-Add the API key as a GitHub repository Actions secret named GEMINI_API_KEY (do not paste it into chat or commit it). Open GitHub → Actions → Gemini Helium evaluation (isolated PostgreSQL) → Run workflow. Start with 2 intents, then run 25 (brief minimum) or all 40.
+Add the API key as a GitHub repository Actions secret named GEMINI_API_KEY (do not paste it into chat or commit it). Open GitHub → Actions → Gemini Helium evaluation (isolated PostgreSQL) → Run workflow. Start with 2 intents, then run 25 (minimum requested) or all 40.
 
-The workflow downloads and verifies the original archive, creates disposable PostgreSQL, checks a real Gemini tool-call round-trip, runs the evaluator and uploads a JSON artifact. It does not use Neon production and does not deploy to Vercel.
+The workflow downloads and verifies the original archive, creates disposable PostgreSQL, checks a real Gemini function-call round-trip, runs the evaluator and uploads a JSON artifact. It does not use Neon production and does not deploy to Vercel. The evaluator records completed/task-passed intents, safety findings, tool errors and counts, average tool calls, average/P50/P95 latency, token usage and estimated cost.
 
-No real Gemini evaluation score is claimed yet. Genuine task checks, 40/13 pass rates, violations, tool calls, latency, token usage and estimated cost belong in docs/EVAL_RESULTS.md only after an actual run.
+Tool-enabled Gemini turns with an AI Studio/API key use `generateContent` (function calling is not supported by the Gemini Developer API's streaming endpoint); the application still streams SSE events and visible tool traces to the browser. Text-only turns can use provider token streaming.
+
+The live 2-intent smoke and 25-intent evaluation are release gates; do not claim their scores until the corresponding JSON artifact exists. Real metrics must be copied to docs/EVAL_RESULTS.md and summarised here only after inspection. The hardening branch is not yet production-ready until those gates and the browser/backend CI all pass.
 
 ## Verification snapshot
 
