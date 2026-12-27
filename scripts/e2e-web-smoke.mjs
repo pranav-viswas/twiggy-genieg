@@ -362,7 +362,8 @@ async function main() {
     await cart.getByText("Your cart is empty.").waitFor();
 
     // Re-add the fixture dish so the remaining checkout flow can continue.
-    await restaurantCard.getByRole("button", { name: "Add to cart" }).click();
+    const safeDish = page.locator(".dish-row").filter({ hasText: "CI Spicy Paneer Wrap" });
+    await safeDish.getByRole("button", { name: "Add to cart" }).click();
     await page.getByRole("status").filter({
       hasText: "CI Spicy Paneer Wrap added to your cart.",
     }).waitFor();
