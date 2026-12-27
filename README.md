@@ -11,7 +11,8 @@ Describe a meal in natural language — for example, “Find spicy vegetarian fo
 - Live cart with serialized +/− quantity controls, duplicate-dish merging, removal via the validated PATCH quantity-zero contract, itemized pricing, expiring order preview, explicit confirmation, ₹2,000 high-value approval, idempotent order placement, tracking and cancellation.
 - Delivery route preview from a user-approved location pin, with restaurant and delivery markers, straight-line distance and ETA, plus a one-click Google Maps driving-directions link for the actual road route. The in-app schematic is illustrative, not courier GPS.
 - Gemini Helium tool-calling agent with multi-turn context, quantity edits, safe same-restaurant dish swaps, one-question ambiguity handling, cart preview before checkout, and visible tool traces.
-- Account-scoped preference memory with restaurant-specific usual dishes inferred from the user's own prior non-cancelled orders. Genie verifies the current menu and safety rules before recommending a remembered dish.
+- Account-scoped preference memory with restaurant-specific usual dishes inferred from the user's own prior non-cancelled orders. The chat sidebar shows a compact **Your usuals** card with an **Ask Genie** action; Genie verifies the current menu and safety rules before recommending a remembered dish.
+- Post-checkout order details render in a separate **Recent order** card directly below the cart, keeping the cart focused on editable items and checkout.
 - Authenticated SSE order-status updates appear immediately in the chat and are updated as the server reports lifecycle changes. The current demo lifecycle is simulated from server-side order age; actual courier GPS/provider events require a delivery-provider integration.
 - Authenticated Streamable HTTP MCP server at /mcp with the exact eight required tools.
 - Server-side safety checks, fail-closed allergen handling, strict input schemas, prompt-injection isolation and transactional order validation.
@@ -94,6 +95,7 @@ Commerce:
 - POST /api/orders/preview
 - POST /api/orders/:confirmationId/approve-high-value
 - POST /api/orders
+- GET /api/orders/preferences (authenticated, account-scoped G2 usuals)
 - GET /api/orders/:id
 - POST /api/orders/:id/cancel
 - POST /api/chat (authenticated SSE)
