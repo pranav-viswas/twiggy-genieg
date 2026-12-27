@@ -445,6 +445,29 @@ describe("Phase 2B Fastify REST API (inject)", () => {
     expect(placed.statusCode).toBe(201);
     const orderId = placed.json<{ order: { id: string } }>().order.id;
 
+    // G2 is available to the signed-in account and never exposes another user's history.
+    const preferencesA = await s.app.inject({
+      method: "GET",
+      url: "/api/orders/preferences",
+      headers: headersA,
+    });
+    expect(preferencesA.statusCode).toBe(200);
+    const memoryA = preferencesA.json<{
+      previousOrders: number;
+      restaurantUsuals: Array<{ restaurant: string; items: Array<{ name: string }> }>;
+    }>();
+    expect(memoryA.previousOrders).toBe(1);
+    expect(memoryA.restaurantUsuals[0]?.restaurant).toBe("Chaat Hub 1");
+    expect(memoryA.restaurantUsuals[0]?.items[0]?.name).toBe("Paneer Feast Platter");
+
+    const preferencesB = await s.app.inject({
+      method: "GET",
+      url: "/api/orders/preferences",
+      headers: headersB,
+    });
+    expect(preferencesB.statusCode).toBe(200);
+    expect(preferencesB.json<{ previousOrders: number }>().previousOrders).toBe(0);
+
     const replay = await s.app.inject({
       method: "POST",
       url: "/api/orders",
