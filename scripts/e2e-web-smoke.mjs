@@ -240,7 +240,7 @@ async function main() {
     await page.getByRole("heading", { name: "Create your Twiggy Genie account" }).waitFor();
     await page.getByLabel("Full name").fill("CI Browser User");
     await page.getByLabel("Email address").fill("browser-smoke@twiggy.test");
-    await page.getByLabel("Password").fill("CI-browser-smoke-password-123");
+    await page.locator('input[autocomplete="new-password"]').fill("CI-browser-smoke-password-123");
     await page.getByLabel("Max budget (₹, optional)").fill("5000");
     await page.getByLabel("Delivery address").fill("12 CI Test Street, Bengaluru");
 
@@ -540,7 +540,7 @@ async function main() {
     }
     await page.getByRole("heading", { name: "Welcome back" }).waitFor();
     await page.getByLabel("Email address").fill("browser-smoke@twiggy.test");
-    await page.getByLabel("Password").fill("CI-browser-smoke-password-123");
+    await page.locator('input[autocomplete="current-password"]').fill("CI-browser-smoke-password-123");
     await page.getByRole("button", { name: "Log in" }).click();
     await page.waitForURL("**/chat");
     await page.getByPlaceholder(
