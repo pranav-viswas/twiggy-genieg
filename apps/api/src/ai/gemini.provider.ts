@@ -225,10 +225,10 @@ function mapProviderError(err: unknown, providerName: string): LlmProviderError 
     lower.includes("resource_exhausted")
   ) {
     const upstreamCode =
-      typeof errorRecord.code === "string" && /^[A-Z0-9_]{1,64}$/i.test(errorRecord.code)
-        ? errorRecord.code.toUpperCase()
-        : errorCode.includes("resource_exhausted")
-          ? "RESOURCE_EXHAUSTED"
+      errorCode.includes("resource_exhausted") || lower.includes("resource_exhausted")
+        ? "RESOURCE_EXHAUSTED"
+        : typeof errorRecord.code === "string" && /^[A-Z0-9_]{1,64}$/i.test(errorRecord.code)
+          ? errorRecord.code.toUpperCase()
           : undefined;
     return new LlmProviderError(
       "RATE_LIMITED",
