@@ -188,3 +188,16 @@ Workflow [#52100157380](https://github.com/pranav-viswas/twiggy-genieg/actions/r
 The original artifact's `taskPassedCount=4` included partial deterministic checks on failed provider requests. The evaluator has since been corrected so only a completed assistant turn may count as an end-to-end task pass; partial checks are reported separately. The correct measured end-to-end pass rate for this run is **0/25**.
 
 **Release decision:** keep this branch unmerged and production unchanged. Do not run the all-40 batch on a project currently returning 429. Re-run the 25-intent gate only after quota/access is restored and review safety findings before release.
+ 
+### 27 December 2026 — final browser regression pass
+
+Backend CI [#52104693491](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52104693491) completed successfully at commit `da2264b786969e6021560f0fe11c040a035c788f`. It passed fresh PostgreSQL migration/history checks, repeatable seed, fixture verification, typecheck, lint, API/MCP/database integration tests, Playwright browser smoke, and the full workspace build.
+
+The latest Playwright flow verified:
+- four independent `+`/`−` cart interactions with payable totals returning to the starting amount;
+- customer-approved location pin, in-app illustrative route, and Google Maps driving-directions link;
+- authenticated order-status SSE update appearing in the chat pane;
+- high-value approval remains separately gated; and
+- logout followed by login at the app's `/login` route.
+
+This CI run uses a deterministic/mock model for browser flows and disposable PostgreSQL. It does not change Neon production or prove real-Gemini availability, live courier GPS, or multi-instance concurrency.
