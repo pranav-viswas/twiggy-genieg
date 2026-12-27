@@ -156,3 +156,10 @@ Intent 1 (`order something spicy under 300 that arrives in 30 minutes, no peanut
 Intent 2 (`get me a light jain lunch`) returned upstream HTTP **504** before any tool call. Neither intent reached checkout, so confirmation-before-order was not completed. No diet/allergen or unauthorized-order violation was observed in the partial events, but incomplete requests cannot establish the full safety gate.
 
 **Interpretation:** the model key can complete a basic function-call round trip, but real agent turns remain intermittently unavailable (503/504). This is not an invalid-key/quota diagnosis and does not establish competition-level reliability. The evaluator has been corrected to report failed-attempt latency and mark cost unavailable when token usage metadata is absent. A 25-intent batch is now being launched to measure the extent of the upstream failure across the competition set.
+
+
+### 27 December 2026 — 25-intent preflight retry #40
+
+Workflow [#52099764717](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52099764717) again passed secret presence, dataset verification, migrations and seeding, but its standalone Gemini diagnostic returned HTTP **504** after 50 seconds. The intent evaluator was skipped, so this run produced no task metrics.
+
+The diagnostic now treats only upstream 503/504 as a non-blocking warning, not a pass. It still hard-fails authentication errors, explicit quota/rate-limit errors, model-not-found errors and malformed tool/function responses. This change allows the required 25-intent evaluator to capture outcomes during transient model-service outages without masking key or quota failures. A fresh 25-intent attempt is being launched.
