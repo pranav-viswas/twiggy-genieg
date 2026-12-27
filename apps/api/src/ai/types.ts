@@ -103,7 +103,7 @@ export type ChatStreamEvent =
       iterationsExhausted: boolean;
       usage?: LlmUsage;
     }
-  | { type: "error"; code: string; message: string };
+  | { type: "error"; code: string; message: string; upstreamStatus?: number; upstreamCode?: string };
 
 export type LlmProviderErrorCode =
   | "MISSING_API_KEY"
@@ -119,18 +119,23 @@ export class LlmProviderError extends Error {
   public readonly code: LlmProviderErrorCode;
   public readonly provider: string;
   public readonly retryable: boolean;
+  public readonly upstreamStatus?: number;
+  public readonly upstreamCode?: string;
 
   constructor(
     code: LlmProviderErrorCode,
     message: string,
     provider: string,
     retryable = false,
+    metadata?: { upstreamStatus?: number; upstreamCode?: string },
   ) {
     super(message);
     this.name = "LlmProviderError";
     this.code = code;
     this.provider = provider;
     this.retryable = retryable;
+    this.upstreamStatus = metadata?.upstreamStatus;
+    this.upstreamCode = metadata?.upstreamCode;
   }
 }
 
