@@ -458,7 +458,9 @@ export function CartPanel({
     <div className="cart-stack">
       <section className="card card-padded cart-panel-card" aria-label="Cart">
       <h3 style={{ margin: 0 }}>Cart</h3>
-      {notice && !placedOrder ? <div className="alert alert-info" role="status">{notice}</div> : null}
+      {notice && !notice.startsWith("Genie placed your confirmed order") ? (
+        <div className="alert alert-info" role="status">{notice}</div>
+      ) : null}
       {error ? <div className="alert alert-error">{error} <button className="btn btn-ghost btn-sm" onClick={() => void refresh()}>Retry</button></div> : null}
       {success && !placedOrder ? <div className="alert alert-info">{success}</div> : null}
       {empty ? <p>{placedOrder ? "Your cart is empty. Your latest order is shown below." : "Your cart is empty."}</p> : null}
