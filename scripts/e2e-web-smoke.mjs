@@ -374,34 +374,28 @@ async function main() {
     await cart.getByText("Total: ₹270.00").waitFor();
     await cartLine.locator('[data-testid^="cart-quantity-"]').getByText("1", { exact: true }).waitFor();
 
-    // Removing the selected line must use the validated PATCH quantity=0 contract.
-    // Do not assume the entire cart is empty: a real cart may contain other dishes.
+    // The final minus tap (1 -> 0) is also a remove operation and must work.
     const quantityTestId = await cartLine.locator('[data-testid^="cart-quantity-"]').getAttribute("data-testid");
     assert.ok(quantityTestId?.startsWith("cart-quantity-"), "Cart row must expose its dish ID.");
     const removedDishId = quantityTestId.slice("cart-quantity-".length);
-    await cartLine.getByRole("button", { name: /Remove CI Spicy Paneer Wrap/ }).click();
+    const decreaseToZero = cartLine.getByRole("button", { name: /Decrease CI Spicy Paneer Wrap quantity/ });
+    await decreaseToZero.click();
     try {
       await cartLine.waitFor({ state: "detached", timeout: 10_000 });
     } catch {
       throw new Error(
-        `Remove did not remove the selected cart line. Cart: ${await cart.innerText()}. Cart API responses: ${JSON.stringify(cartApiResponses)}`,
+        `Minus at quantity one did not remove the line. Cart: ${await cart.innerText()}. Cart API responses: ${JSON.stringify(cartApiResponses)}`,
       );
     }
-
-    const removeApiResponse = cartApiResponses.findLast((entry) =>
+    const zeroQuantityResponse = cartApiResponses.findLast((entry) =>
       entry.method === "PATCH" &&
       entry.url === `/api/cart/items/${encodeURIComponent(removedDishId)}` &&
-      entry.status === 200,
+      entry.status === 200 &&
+      !JSON.parse(entry.body).items.some((item) => item.dishId === removedDishId),
     );
-    assert.ok(removeApiResponse, `Remove should PATCH quantity=0 successfully. Responses: ${JSON.stringify(cartApiResponses)}`);
-    const removedCart = JSON.parse(removeApiResponse.body);
-    assert.equal(
-      removedCart.items.some((item) => item.dishId === removedDishId),
-      false,
-      "The server response must no longer contain the removed dish.",
-    );
+    assert.ok(zeroQuantityResponse, "Decrementing one to zero must remove the item through PATCH.");
 
-    // Restore the fixture dish so the remaining checkout flow can continue.
+    // Restore the fixture, then separately exercise the explicit Remove button.
     const safeDish = page.locator(".dish-row").filter({ hasText: "CI Spicy Paneer Wrap" });
     await safeDish.getByRole("button", { name: "Add to cart" }).click();
     await page.getByRole("status").filter({
@@ -410,7 +404,23 @@ async function main() {
     const restoredCartLine = cart.locator("li").filter({ hasText: "CI Spicy Paneer Wrap" });
     await restoredCartLine.waitFor();
     await restoredCartLine.locator('[data-testid^="cart-quantity-"]').getByText("1", { exact: true }).waitFor();
-    log("Rapid +/- taps and Remove selected cart line passed the browser regression.");
+    await restoredCartLine.getByRole("button", { name: /Remove CI Spicy Paneer Wrap/ }).click();
+    await restoredCartLine.waitFor({ state: "detached", timeout: 10_000 });
+    const explicitRemoveResponse = cartApiResponses.findLast((entry) =>
+      entry.method === "PATCH" &&
+      entry.url === `/api/cart/items/${encodeURIComponent(removedDishId)}` &&
+      entry.status === 200 &&
+      !JSON.parse(entry.body).items.some((item) => item.dishId === removedDishId),
+    );
+    assert.ok(explicitRemoveResponse, "Remove button must remove the item through PATCH quantity zero.");
+
+    // Re-add once more so the full checkout flow can continue.
+    await safeDish.getByRole("button", { name: "Add to cart" }).click();
+    await page.getByRole("status").filter({
+      hasText: "CI Spicy Paneer Wrap added to your cart.",
+    }).waitFor();
+    await cart.getByText("Total: ₹270.00").waitFor();
+    log("Rapid +/- taps, decrement-to-zero, and Remove all passed the browser cart regression.");
 
     // Save a user-approved geolocation pin and assert the route diagram is shown.
     await page.context().grantPermissions(["geolocation"], { origin: WEB_ORIGIN });
@@ -454,7 +464,8 @@ async function main() {
     await cart.locator('input[type="checkbox"]').check();
     await cart.getByRole("button", { name: "Place order" }).click();
     await cart.getByText(/Order placed: .* \(PLACED\)/).waitFor();
-    await cart.getByText(/Live order update · Placed/).waitFor({ timeout: 12_000 });
+    // Order status updates are chat messages, not cart-panel content.
+    await page.getByText(/Live order update · Placed/).waitFor({ timeout: 12_000 });
     await cart.getByText("Delivering to: 12 CI Test Street, Bengaluru").waitFor();
     await cart.getByText("Your cart is empty.").waitFor();
 
