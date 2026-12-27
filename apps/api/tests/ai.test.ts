@@ -685,6 +685,7 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
     expect(resB.trace[0]!.errorCode).toBe("EXPLICIT_CONFIRMATION_REQUIRED");
 
     // Valid server-issued approval token propagated from trusted layer succeeds
+    expect(await env.orderService.markPreviewPrompted(authA, hvPreview.confirmationId)).toBe(true);
     const approval = await env.orderService.approveHighValueOrder(authA, {
       confirmationId: hvPreview.confirmationId,
       expectedCartVersion: hvPreview.cartVersion,
@@ -710,7 +711,8 @@ describe("Phase 4A Gemini Provider Adapter & Tool-Calling Orchestrator", () => {
       orderService: env.orderService,
     });
     const resOk = await orchestratorOk.runTurn(authA, {
-      userMessage: "place my approved order",
+      userMessage: "yes",
+      confirmedOrderConfirmationId: hvPreview.confirmationId,
       approvedConfirmationTokens: {
         [hvPreview.confirmationId]: approval.approvalToken,
       },
