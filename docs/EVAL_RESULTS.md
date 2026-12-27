@@ -104,3 +104,10 @@ A fresh 2-intent real Gemini streaming smoke remains the next gate. Do not start
 The preceding isolated real Gemini smoke run [#36](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52088122283) confirmed the Actions secret exists and the disposable dataset/database setup succeeds, but the first streamed Gemini function-call request timed out after 45 seconds. The chat evaluator was not started, so it produced no intent scores.
 
 A fresh-key smoke retest is being initiated after the key update. The Actions secret value is never printed or included in artifacts. A passing streaming diagnostic is required before the 25-intent evaluation.
+
+
+### 27 December 2026 — API-key-compatible tool calling
+
+The previous 45-second timeout occurred on the Gemini Developer API's streaming function-call path. Google's SDK sample explicitly notes that the Developer API does not support streaming function calling. The API-key-compatible implementation now uses normal `generateContent` whenever tool declarations are present, while keeping the browser-facing SSE protocol and visible tool lifecycle events. Text-only turns can still use true model token streaming.
+
+A regression test asserts that tool-enabled turns call `generateContent`, not `generateContentStream`. A fresh 2-intent smoke is the next gate; no full evaluation score is claimed until it completes.
