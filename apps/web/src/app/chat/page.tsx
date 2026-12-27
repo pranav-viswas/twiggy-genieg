@@ -8,8 +8,7 @@ import { CartPanel } from "@/components/CartPanel";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ToolTraceCard, type UiToolTrace } from "@/components/ToolTraceCard";
 import * as cartApi from "@/lib/cart";
-import { streamOrderUpdates } from "@/lib/order";
-import type { OrderDto, OrderPreviewDto } from "@/lib/order";
+import type { LiveOrderStatus, OrderPreviewDto } from "@/lib/order";
 import {
   ApiClientError,
   fetchRestaurantMenu,
@@ -82,7 +81,6 @@ export default function ChatWorkspacePage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const orderTrackingControllersRef = useRef<Map<string, AbortController>>(new Map());
   const toolArgsRef = useRef<Map<string, Record<string, unknown>>>(new Map());
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -193,55 +191,27 @@ export default function ChatWorkspacePage() {
     }
   }, [messages]);
 
-  const startLiveOrderTracking = useCallback((token: string, orderId: string) => {
-    orderTrackingControllersRef.current.get(orderId)?.abort();
-    const controller = new AbortController();
-    orderTrackingControllersRef.current.set(orderId, controller);
-
-    void streamOrderUpdates(token, orderId, controller.signal, (update) => {
-      const label = update.status.replaceAll("_", " ").toLowerCase();
-      const eventNote = update.events[update.events.length - 1]?.note;
-      const content = [
-        `Live order update · ${label.charAt(0).toUpperCase() + label.slice(1)}`,
-        `Order: ${update.orderId}`,
-        `Estimated delivery: ${update.etaMinutes} min`,
-        eventNote ? `Update: ${eventNote}` : "",
-      ].filter(Boolean).join("\n");
-      const messageId = `live-order-${orderId}`;
-      setMessages((prev) => {
-        const index = prev.findIndex((message) => message.id === messageId);
-        if (index < 0) return [...prev, { id: messageId, role: "assistant", content }];
-        return prev.map((message) =>
-          message.id === messageId ? { ...message, content } : message,
-        );
-      });
-    }).catch((err: unknown) => {
-      if (controller.signal.aborted) return;
-      const messageId = `live-order-${orderId}`;
-      const content = `Live tracking for order ${orderId} disconnected. Reopen the order to refresh its latest status.`;
-      setMessages((prev) => {
-        const index = prev.findIndex((message) => message.id === messageId);
-        if (index < 0) return [...prev, { id: messageId, role: "assistant", content }];
-        return prev.map((message) =>
-          message.id === messageId ? { ...message, content } : message,
-        );
-      });
-    }).finally(() => {
-      if (orderTrackingControllersRef.current.get(orderId) === controller) {
-        orderTrackingControllersRef.current.delete(orderId);
-      }
+  const handleOrderStatusUpdate = useCallback((update: LiveOrderStatus) => {
+    const label = update.status.replaceAll("_", " ").toLowerCase();
+    const eventNote = update.events[update.events.length - 1]?.note;
+    const content = [
+      `Live order update · ${label.charAt(0).toUpperCase() + label.slice(1)}`,
+      `Order: ${update.orderId}`,
+      `Estimated delivery: ${update.etaMinutes} min`,
+      eventNote ? `Update: ${eventNote}` : "",
+    ].filter(Boolean).join("\n");
+    const messageId = `live-order-${update.orderId}`;
+    setMessages((prev) => {
+      const index = prev.findIndex((message) => message.id === messageId);
+      if (index < 0) return [...prev, { id: messageId, role: "assistant", content }];
+      return prev.map((message) =>
+        message.id === messageId ? { ...message, content } : message,
+      );
     });
-  }, []);
-
-  useEffect(() => () => {
-    for (const controller of orderTrackingControllersRef.current.values()) controller.abort();
-    orderTrackingControllersRef.current.clear();
   }, []);
 
   const handleResetSession = async () => {
     abortRef.current?.abort();
-    for (const controller of orderTrackingControllersRef.current.values()) controller.abort();
-    orderTrackingControllersRef.current.clear();
     abortRef.current = null;
     try {
       if (session?.token) await logoutAccount(session.token);
@@ -368,7 +338,6 @@ export default function ChatWorkspacePage() {
               if (typeof orderId === "string") {
                 setAgentPreview(null);
                 setAgentOrderId(orderId);
-                startLiveOrderTracking(session.token, orderId);
                 setAgentOrderRefreshKey((current) => current + 1);
                 setCartRefreshKey((current) => current + 1);
                 setCartNotice("Genie placed your confirmed order. Your order status is available below.");
@@ -684,7 +653,7 @@ export default function ChatWorkspacePage() {
             agentPreview={agentPreview}
             agentOrderId={agentOrderId}
             agentOrderRefreshKey={agentOrderRefreshKey}
-            onOrderPlaced={(order: OrderDto) => startLiveOrderTracking(session.token, order.id)}
+            onOrderStatusUpdate={handleOrderStatusUpdate}
             refreshKey={cartRefreshKey}
             notice={cartNotice}
             onUnauthorized={() => {
