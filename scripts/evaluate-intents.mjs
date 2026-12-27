@@ -445,7 +445,18 @@ async function main() {
         record.estimatedCostUsd =
           (record.usage.inputTokens * 1.5 + outputTokens * 7.5) / 1_000_000;
       }
-      if (streamError) record.error = { code: streamError.code, message: streamError.message };
+      if (streamError) {
+        record.error = {
+          code: streamError.code,
+          message: streamError.message,
+          ...(Number.isInteger(streamError.upstreamStatus)
+            ? { upstreamStatus: streamError.upstreamStatus }
+            : {}),
+          ...(typeof streamError.upstreamCode === "string"
+            ? { upstreamCode: streamError.upstreamCode }
+            : {}),
+        };
+      }
 
       record.safetyFindings = collectSafetyFindings(intent, record.events);
       safetyFindings.push(...record.safetyFindings.map((finding) => ({ intentId: intent.id, ...finding })));
