@@ -98,7 +98,15 @@ export interface GeminiProviderOptions {
 }
 
 const DEFAULT_GEMINI_MODEL = "gemini-helium";
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 90_000;
+
+function resolveTimeoutMs(fallback: number): number {
+  const raw = process.env.GEMINI_REQUEST_TIMEOUT_MS?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 5_000 || parsed > 240_000) return fallback;
+  return Math.floor(parsed);
+}
 
 function mapGeminiUsage(metadata?: GeminiUsageMetadataLike): LlmUsage | undefined {
   if (!metadata) return undefined;
@@ -313,7 +321,7 @@ export class GeminiProvider implements LlmProvider {
 
   constructor(options: GeminiProviderOptions = {}) {
     this.model = options.model?.trim() || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
-    this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.defaultTimeoutMs = options.defaultTimeoutMs ?? resolveTimeoutMs(DEFAULT_TIMEOUT_MS);
 
     if (options.client) {
       this.client = options.client;

@@ -233,7 +233,13 @@ export class AgentOrchestrator {
     this.systemInstruction = options.systemInstruction ?? TWIGGY_SYSTEM_INSTRUCTION;
     this.maxIterations = options.maxIterations ?? 6;
     this.maxHistoryMessages = options.maxHistoryMessages ?? 20;
-    this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
+    const envTimeoutRaw = process.env.GEMINI_REQUEST_TIMEOUT_MS?.trim();
+    const envTimeoutParsed = envTimeoutRaw ? Number(envTimeoutRaw) : NaN;
+    const defaultTimeoutMs =
+      Number.isFinite(envTimeoutParsed) && envTimeoutParsed >= 5_000 && envTimeoutParsed <= 240_000
+        ? Math.floor(envTimeoutParsed)
+        : 90_000;
+    this.requestTimeoutMs = options.requestTimeoutMs ?? defaultTimeoutMs;
     this.registry = buildToolRegistry();
   }
 
