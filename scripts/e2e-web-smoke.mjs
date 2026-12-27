@@ -354,6 +354,14 @@ async function main() {
     await cart.getByText("Total: ₹270.00").waitFor();
     log("Rapid double-tap cart quantity controls passed the browser regression.");
 
+    // Save a user-approved geolocation pin and assert the route diagram is shown.
+    await page.context().grantPermissions(["geolocation"], { origin: WEB_ORIGIN });
+    await page.context().setGeolocation({ latitude: 12.9352, longitude: 77.6245 });
+    await cart.getByRole("button", { name: "Use my current location for delivery map" }).click();
+    const routeMap = cart.getByRole("region", { name: "Delivery route preview" });
+    await routeMap.getByText(/km straight-line estimate/).waitFor();
+    log("Delivery map preview passed with the user's browser-approved delivery pin.");
+
     await composer.fill("Show me the full order preview for my cart.");
     await page.getByRole("button", { name: "Send message" }).click();
     await page.getByText("preview_order", { exact: true }).waitFor();
@@ -376,6 +384,7 @@ async function main() {
     await cart.locator('input[type="checkbox"]').check();
     await cart.getByRole("button", { name: "Place order" }).click();
     await cart.getByText(/Order placed: .* \(PLACED\)/).waitFor();
+    await cart.getByText(/Live order update · Placed/).waitFor({ timeout: 12_000 });
     await cart.getByText("Delivering to: 12 CI Test Street, Bengaluru").waitFor();
     await cart.getByText("Your cart is empty.").waitFor();
 
