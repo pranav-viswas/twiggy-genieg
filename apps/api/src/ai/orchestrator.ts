@@ -414,7 +414,7 @@ export class AgentOrchestrator {
             if (!input.confirmedOrderConfirmationId || confirmationId !== input.confirmedOrderConfirmationId) {
               throw new DomainError(
                 "EXPLICIT_CONFIRMATION_REQUIRED",
-                "Order placement requires a separate affirmative reply to the exact preview shown for the current cart.",
+                "Order placement requires a separate checkout confirmation: an affirmative reply to the exact preview shown for the current cart.",
                 403,
               );
             }
@@ -701,7 +701,7 @@ export class AgentOrchestrator {
             if (!input.confirmedOrderConfirmationId || confirmationId !== input.confirmedOrderConfirmationId) {
               throw new DomainError(
                 "EXPLICIT_CONFIRMATION_REQUIRED",
-                "Order placement requires a separate affirmative reply to the exact preview shown for the current cart.",
+                "Order placement requires a separate checkout confirmation: an affirmative reply to the exact preview shown for the current cart.",
                 403,
               );
             }
