@@ -8,10 +8,11 @@ Describe a meal in natural language — for example, “Find spicy vegetarian fo
 
 - Personal signup/login, saved diet/allergen/city/budget/address preferences, optional user-approved delivery coordinates and per-user cart/order isolation.
 - Restaurant and dish discovery with city, cuisine, rating, spice, diet, allergens, delivered budget, open-status and ETA filters.
-- Live cart with responsive +/− quantity controls, duplicate-dish merging, removal, itemized pricing, expiring order preview, explicit confirmation, ₹2,000 high-value approval, idempotent order placement, tracking and cancellation.
+- Live cart with serialized +/− quantity controls, duplicate-dish merging, removal via the validated PATCH quantity-zero contract, itemized pricing, expiring order preview, explicit confirmation, ₹2,000 high-value approval, idempotent order placement, tracking and cancellation.
 - Delivery route preview from a user-approved location pin, with restaurant and delivery markers, straight-line distance and ETA, plus a one-click Google Maps driving-directions link for the actual road route. The in-app schematic is illustrative, not courier GPS.
 - Gemini Helium tool-calling agent with multi-turn context, quantity edits, safe same-restaurant dish swaps, one-question ambiguity handling, cart preview before checkout, and visible tool traces.
-- Account-scoped preference memory based on the user's prior non-cancelled orders, plus SSE order-status updates written into the chat.
+- Account-scoped preference memory with restaurant-specific usual dishes inferred from the user's own prior non-cancelled orders. Genie verifies the current menu and safety rules before recommending a remembered dish.
+- Authenticated SSE order-status updates appear immediately in the chat and are updated as the server reports lifecycle changes. The current demo lifecycle is simulated from server-side order age; actual courier GPS/provider events require a delivery-provider integration.
 - Authenticated Streamable HTTP MCP server at /mcp with the exact eight required tools.
 - Server-side safety checks, fail-closed allergen handling, strict input schemas, prompt-injection isolation and transactional order validation.
 
@@ -88,7 +89,8 @@ Commerce:
 - GET /api/cart
 - POST /api/cart/items
 - PATCH /api/cart/items/:dishId
-- DELETE /api/cart/items/:dishId and DELETE /api/cart
+- PATCH /api/cart/items/:dishId (set quantity to 0 to remove the item)
+- DELETE /api/cart (clear the cart)
 - POST /api/orders/preview
 - POST /api/orders/:confirmationId/approve-high-value
 - POST /api/orders
