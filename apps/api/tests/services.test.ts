@@ -596,4 +596,24 @@ describe("Phase 2A Core Domain Services", () => {
     expect(secondMemory.recentOrders).toHaveLength(0);
   });
 
+  it("includes a straight-line delivery route when the account has a saved pin", async () => {
+    const f = buildFixture();
+    const created = await f.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+    });
+    const initialAuth = await f.authService.verifyBearerToken(created.token);
+    await f.authService.updateDeliveryLocation(initialAuth, { lat: 12.9352, lng: 77.6245 });
+    const auth = await f.authService.verifyBearerToken(created.token);
+
+    await f.cartService.addToCart(auth, { dishId: "D0001", quantity: 1 });
+    const preview = await f.orderService.previewOrder(auth);
+    expect(preview.deliveryRoute).toMatchObject({
+      restaurant: { lat: 12.9716, lng: 77.5946 },
+      delivery: { lat: 12.9352, lng: 77.6245 },
+    });
+    expect(preview.deliveryRoute?.straightLineDistanceKm).toBeGreaterThan(0);
+  });
+
 });
