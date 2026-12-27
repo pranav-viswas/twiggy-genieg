@@ -112,11 +112,9 @@ No real Gemini evaluation score is claimed yet. Genuine task checks, 40/13 pass 
 
 ## Verification snapshot
 
-Latest green pre-deployment CI: [run #51952187077](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/51952187077), commit 9317b492224ba76346a1e43d3ef25cdcb5e80e40.
+Baseline production release remains at the saved checkpoint branch `checkpoint/submission-stable-2026-12-26`. The isolated M4 hardening branch validation [run #344](https://github.com/pranav-viswas/twiggy-genieg/actions/runs/52061206540) passed on 27 December 2026, including PostgreSQL migrations/seeding, typecheck, lint, unit and DB-backed API/MCP tests, browser smoke tests, and full workspace build.
 
-Passed: fresh PostgreSQL migrations and history check, repeatable seed, DB fixture verification, typecheck, lint, API/MCP integration tests, Chromium browser flows (mobile/desktop, normal and high-value order, account logout/login) and full workspace build. The browser test stubs only model SSE content; auth, catalog, cart, approval and order APIs use the real Fastify server and disposable PostgreSQL.
-
-The real Gemini diagnostic and 25/40-intent run remain release gates. Production deployment is intentionally held until they pass.
+The browser smoke test stubs the model SSE stream; auth, catalog, cart, order approval and commerce operations use the real Fastify server and disposable PostgreSQL. The separate real Gemini evaluation did not start because the GitHub Actions secret `GEMINI_API_KEY` was missing; no live-model score is claimed. The evaluation branch has not been merged or deployed to Vercel.
 
 ## Project documents
 
